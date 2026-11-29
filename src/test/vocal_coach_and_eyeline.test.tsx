@@ -169,4 +169,36 @@ describe('MW-441: Vocal Coach Calibration, Top-Centre Selfie Eye-Line & Lens Cor
     expect(screen.queryByTestId('teleprompter-tucked-strip')).toBeNull();
     expect(screen.getByTestId('open-vocal-coach-btn')).toBeInTheDocument();
   });
+
+  it('MW-443: prevents // and eye icon overlap via Tailwind src/utils scan, upright not-italic styling, 7px divider gap, and bottom: -7px dot clearance', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const tailwindCfg = fs.readFileSync(path.resolve(process.cwd(), 'tailwind.config.js'), 'utf8');
+    expect(tailwindCfg).toContain('./src/utils/**/*.{js,ts,jsx,tsx,mdx}');
+
+    const { renderPrompterCadenceHtml } = await import('@/utils/scriptFormatter');
+    const html = renderPrompterCadenceHtml('Pause here / then lift eyes // to the camera.', {
+      autoBreath: false,
+      highlightSensory: true,
+    });
+    const host = document.createElement('div');
+    host.innerHTML = html;
+
+    const doubleCue = host.querySelector('[data-slash-cue="double"]') as HTMLElement;
+    const singleCue = host.querySelector('[data-slash-cue="single"]') as HTMLElement;
+    expect(doubleCue).toBeTruthy();
+    expect(singleCue).toBeTruthy();
+    expect(doubleCue.className).toContain('not-italic');
+    expect(doubleCue.style.fontStyle).toBe('normal');
+    expect(singleCue.style.fontStyle).toBe('normal');
+
+    const eyeSvg = doubleCue.querySelector('[data-testid="double-slash-eye-icon"]') as SVGElement;
+    expect(eyeSvg).toBeTruthy();
+    expect(eyeSvg.getAttribute('width')).toBe('14');
+    const innerRow = eyeSvg.parentElement as HTMLElement;
+    expect(innerRow.style.gap).toBe('7px');
+
+    const dotsTray = doubleCue.querySelector('[style*="bottom: -7px"]') as HTMLElement;
+    expect(dotsTray).toBeTruthy();
+  });
 });
