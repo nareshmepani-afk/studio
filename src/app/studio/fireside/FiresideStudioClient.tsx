@@ -1804,7 +1804,7 @@ export default function FiresideStudioClient() {
       </div>
 
       {/* 3. Primary Armchair Storytelling Surface */}
-      <main className="flex-1 flex flex-col items-center justify-start p-3 sm:p-5 w-full max-w-2xl mx-auto space-y-4">
+      <main className="flex-1 flex flex-col items-center justify-start p-3 pb-16 sm:p-5 sm:pb-8 w-full max-w-2xl mx-auto space-y-4">
         {/* Desktop / Unfolded Tablet Orientation & Chapter Header (>= 768px) */}
         <div className="hidden md:flex md:flex-col items-center w-full space-y-4">
           <OrientationSoundcheckDock

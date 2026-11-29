@@ -438,14 +438,18 @@ export const NarrativeScriptInput = forwardRef<NarrativeScriptInputRef, Narrativ
       };
     }, []);
 
-    // Sync textarea height smoothly
+    // Sync textarea height smoothly without resetting window scroll or leaving Hi-DPI sub-pixel overflow
     useLayoutEffect(() => {
       if (textareaRef.current) {
+        const prevWindowScrollY = typeof window !== 'undefined' ? window.scrollY : 0;
         textareaRef.current.style.height = 'auto';
         textareaRef.current.style.height = `${Math.max(
-          textareaRef.current.scrollHeight,
+          textareaRef.current.scrollHeight + 2,
           parseInt(minHeight, 10) || 140
         )}px`;
+        if (typeof window !== 'undefined' && prevWindowScrollY > 0 && window.scrollY !== prevWindowScrollY) {
+          window.scrollTo(0, prevWindowScrollY);
+        }
       }
     }, [value, minHeight]);
 
@@ -461,14 +465,15 @@ export const NarrativeScriptInput = forwardRef<NarrativeScriptInputRef, Narrativ
         <div className="flex-1 w-full space-y-2">
           <div
             ref={containerRef}
-            style={{ minHeight }}
+            data-testid="narrative-script-input-container"
+            style={{ minHeight, overflow: 'clip' }}
             className={cn(
-              'relative grid w-full rounded-xl bg-[#111111] border border-amber-500/35 transition-all overflow-hidden',
+              'relative grid w-full rounded-xl bg-[#111111] border border-amber-500/35 transition-all overflow-clip',
               'focus-within:border-amber-400 focus-within:ring-2 focus-within:ring-amber-500/30',
               containerClassName
             )}
           >
-            {/* UNDERLYING HIGHLIGHT LAYER (Pointer-events-none, strictly synced typography) */}
+            {/* UNDERLYING HIGHLIGHT LAYER (Pointer-events-none, strictly synced typography, overflow: clip avoids dead ScrollNode) */}
             <div
               ref={highlightLayerRef}
               aria-hidden="true"
@@ -476,8 +481,9 @@ export const NarrativeScriptInput = forwardRef<NarrativeScriptInputRef, Narrativ
               style={{
                 ...resolvedStyles,
                 gridArea: '1 / 1 / 2 / 2',
+                overflow: 'clip',
               }}
-              className="z-10 pointer-events-none text-white w-full select-none custom-scrollbar overflow-y-auto"
+              className="z-10 pointer-events-none text-white w-full select-none overflow-clip"
             >
               {tokens.length === 0 ? null : (
                 tokens.map((token: string, idx: number) => {
@@ -561,10 +567,12 @@ export const NarrativeScriptInput = forwardRef<NarrativeScriptInputRef, Narrativ
                 gridArea: '1 / 1 / 2 / 2',
                 color: value ? 'transparent' : 'inherit',
                 caretColor,
-                overscrollBehavior: 'contain',
+                overflow: 'clip',
+                overscrollBehavior: 'auto',
+                touchAction: 'pan-y',
               }}
               className={cn(
-                'relative z-20 w-full resize-none bg-transparent outline-none focus:outline-none custom-scrollbar overflow-y-auto',
+                'relative z-20 w-full resize-none bg-transparent outline-none focus:outline-none select-text touch-pan-y overflow-clip',
                 'selection:bg-amber-500/30 selection:text-amber-200',
                 'placeholder:text-stone-500 placeholder:italic',
                 disabled && 'opacity-50 cursor-not-allowed',

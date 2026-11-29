@@ -288,5 +288,43 @@ describe('SPEC-MW-134: NarrativeScriptInput Dual-Layer & Scribe Suite', () => {
       expect(scriptValue).toContain('around the table to turn');
       expect(scriptValue).toContain('family journal, passing forward');
     });
+
+    it('MW-444: keeps mobile touch scrolling unblocked (overscrollBehavior=auto, touchAction=pan-y, overflow=clip, zero overscroll-contain or overflow-hidden traps)', async () => {
+      const { SensoryScriptEditor } = await import('@/components/studio/shared/SensoryScriptEditor');
+      render(
+        <div>
+          <NarrativeScriptInput
+            value="To carry a family forward into unfamiliar soil requires steadfast resolve."
+            onChange={() => {}}
+            dataTestId="mw444-narrative-textarea"
+          />
+          <SensoryScriptEditor
+            value="Long before my own clear recollections began, my father journeyed ahead."
+            onChange={() => {}}
+            dataTestId="mw444-sensory-textarea"
+          />
+        </div>
+      );
+
+      const narrativeTextarea = screen.getByTestId('mw444-narrative-textarea') as HTMLTextAreaElement;
+      const narrativeContainer = screen.getByTestId('narrative-script-input-container') as HTMLElement;
+      const narrativeHighlight = screen.getByTestId('narrative-script-input-highlight-layer') as HTMLElement;
+
+      expect(narrativeTextarea.style.overscrollBehavior).toBe('auto');
+      expect(narrativeTextarea.style.touchAction).toBe('pan-y');
+      expect(narrativeTextarea.style.overflow).toBe('clip');
+      expect(narrativeTextarea.className).toContain('select-text');
+      expect(narrativeTextarea.className).not.toContain('overflow-y-auto');
+      expect(narrativeContainer.style.overflow).toBe('clip');
+      expect(narrativeContainer.className).not.toContain('overflow-hidden');
+      expect(narrativeHighlight.style.overflow).toBe('clip');
+
+      const sensoryTextarea = screen.getByTestId('mw444-sensory-textarea') as HTMLTextAreaElement;
+      const sensoryContainer = screen.getByTestId('sensory-script-editor-container') as HTMLElement;
+      expect(sensoryTextarea.style.overscrollBehavior).toBe('auto');
+      expect(sensoryTextarea.style.touchAction).toBe('pan-y');
+      expect(sensoryTextarea.style.overflow).toBe('clip');
+      expect(sensoryContainer.style.overflow).toBe('clip');
+    });
   });
 });
