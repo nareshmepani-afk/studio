@@ -822,6 +822,35 @@ export default function FiresideStudioClient() {
     setIsBonusDrawerOpen(true);
   }, []);
 
+  const notificationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showTransientNotification = useCallback((msg: string, durationMs = 3000) => {
+    if (typeof document !== 'undefined') {
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === 'TEXTAREA' || activeTag === 'INPUT') {
+        return;
+      }
+    }
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
+    }
+    setNotification(msg);
+    notificationTimerRef.current = setTimeout(() => {
+      setNotification(null);
+      notificationTimerRef.current = null;
+    }, durationMs);
+  }, []);
+
+  const handleAutosaveProse = useCallback(
+    async (targetSceneId: string, updatedProseText: string) => {
+      await updateSceneProse(targetSceneId, updatedProseText);
+      logEvent('FIRESIDE_PROSE_AUTOSAVED' as any, {
+        sceneId: targetSceneId,
+        proseLength: updatedProseText.length,
+      });
+    },
+    [updateSceneProse, logEvent]
+  );
+
   const handleSaveProse = useCallback(
     async (targetSceneId: string, updatedProseText: string) => {
       await updateSceneProse(targetSceneId, updatedProseText);
@@ -829,12 +858,9 @@ export default function FiresideStudioClient() {
         sceneId: targetSceneId,
         proseLength: updatedProseText.length,
       });
-      setNotification('Script saved and synchronised with Desktop Studio.');
-      setTimeout(() => {
-        setNotification(null);
-      }, 4000);
+      showTransientNotification('Script saved and synchronised with Desktop Studio.', 2500);
     },
-    [updateSceneProse, logEvent]
+    [updateSceneProse, logEvent, showTransientNotification]
   );
 
   const handleSaveCoordinates = useCallback(
@@ -857,12 +883,9 @@ export default function FiresideStudioClient() {
         year: coords.year,
         narratorAgeAtTime: coords.narratorAgeAtTime,
       });
-      setNotification('Coordinates updated and synchronised with Desktop Studio.');
-      setTimeout(() => {
-        setNotification(null);
-      }, 4000);
+      showTransientNotification('Coordinates updated and synchronised with Desktop Studio.', 2500);
     },
-    [updateSceneCoordinates, logEvent]
+    [updateSceneCoordinates, logEvent, showTransientNotification]
   );
 
   const handleSelectPrompt = (spark: FiresidePromptSpark, _language: FiresideLanguage) => {
@@ -1982,6 +2005,7 @@ export default function FiresideStudioClient() {
                 activeSceneMemory={activeSceneMemory}
                 getSceneMemory={(sceneId?: string) => sceneId ? getSceneMemoryWithDefaults(sceneId) : undefined}
                 onSaveProse={handleSaveProse}
+                onAutosaveProse={handleAutosaveProse}
                 onSaveCoordinates={handleSaveCoordinates}
                 pinnedPrompterQuestion={pinnedPrompterQuestion}
                 onPinQuestionToPrompter={handlePinQuestionToPrompter}
@@ -2355,7 +2379,7 @@ export default function FiresideStudioClient() {
 
         {/* Selected Spark / Recording Confirmation Toast */}
         {notification && (
-          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92%] bg-stone-900/95 border border-amber-500/40 text-amber-200 px-4 py-3 rounded-xl shadow-2xl backdrop-blur-lg flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-4 duration-300">
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 max-w-md w-[92%] bg-stone-900/95 border border-amber-500/40 text-amber-200 px-4 py-3 rounded-xl shadow-2xl backdrop-blur-lg flex items-center justify-between gap-3 pointer-events-none animate-in fade-in slide-in-from-bottom-4 duration-300">
             <div className="flex items-center gap-2.5 min-w-0">
               <CheckCircle2 className="w-5 h-5 text-amber-400 shrink-0" />
               <p className="text-xs font-medium leading-relaxed">
@@ -2366,7 +2390,7 @@ export default function FiresideStudioClient() {
             <Link
               href={`/studio/production/${resolveDocIdForScene(effectiveSceneId) || activeSceneMemory?.id || effectiveSceneId}?act=1`}
               data-testid="toast-studio-jump-link"
-              className="hidden md:inline-flex shrink-0 text-xs font-bold text-amber-300 hover:text-amber-100 underline underline-offset-2 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 transition-all cursor-pointer"
+              className="hidden md:inline-flex pointer-events-auto shrink-0 text-xs font-bold text-amber-300 hover:text-amber-100 underline underline-offset-2 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 transition-all cursor-pointer"
             >
               Open Studio ↓
             </Link>

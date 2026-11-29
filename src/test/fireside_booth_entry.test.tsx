@@ -126,4 +126,20 @@ describe('ARCH-MW-126 / ARCH-MW-127: Option A — Unified Production Board & Fir
     expect(dockSource).toContain('w-full max-w-xl mx-auto transition-all duration-200');
     expect(dockSource).not.toContain('w-full max-w-2xl mx-auto transition-all duration-200');
   });
+
+  it('8. MW-445: routes 2s typing autosaves through silent onAutosaveProse (never triggering repeating bottom-20 save toast over active typing) and surfaces top-of-editor Spell & Grammar button', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('fs');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require('path');
+
+    const clientSource = fs.readFileSync(path.join(__dirname, '../app/studio/fireside/FiresideStudioClient.tsx'), 'utf8');
+    const carouselSource = fs.readFileSync(path.join(__dirname, '../components/fireside/SingleCardPromptCarousel.tsx'), 'utf8');
+
+    expect(clientSource).toContain('onAutosaveProse={handleAutosaveProse}');
+    expect(clientSource).toContain("activeTag === 'TEXTAREA' || activeTag === 'INPUT'");
+    expect(carouselSource).toContain('await (onAutosaveProse ?? onSaveProse)?.(targetSceneId, trimmed);');
+    expect(carouselSource).toContain('data-testid="HS_FIRESIDE_TOP_POLISH_BTN"');
+    expect(carouselSource).toContain('Spell &amp; Grammar');
+  });
 });

@@ -118,6 +118,7 @@ export interface SingleCardPromptCarouselProps {
   activeSceneMemory?: Partial<UnifiedCurriculumMemory> | null;
   getSceneMemory?: (sceneId?: string) => Partial<UnifiedCurriculumMemory> | undefined;
   onSaveProse?: (sceneId: string, updatedProseText: string) => void | Promise<void>;
+  onAutosaveProse?: (sceneId: string, updatedProseText: string) => void | Promise<void>;
   onSaveCoordinates?: (
     sceneId: string,
     coordinates: {
@@ -232,6 +233,7 @@ export function SingleCardPromptCarousel({
   activeSceneMemory,
   getSceneMemory,
   onSaveProse,
+  onAutosaveProse,
   onSaveCoordinates,
   pinnedPrompterQuestion,
   onPinQuestionToPrompter,
@@ -789,7 +791,7 @@ export function SingleCardPromptCarousel({
 
       setCloudSyncStatus('saving');
       try {
-        await onSaveProse?.(targetSceneId, trimmed);
+        await (onAutosaveProse ?? onSaveProse)?.(targetSceneId, trimmed);
         setCloudSyncStatus('saved');
         setTimeout(() => setCloudSyncStatus('idle'), 3000);
       } catch {
@@ -802,7 +804,7 @@ export function SingleCardPromptCarousel({
         clearTimeout(debouncedAutosaveTimerRef.current);
       }
     };
-  }, [draftProse, isEditingScript, activeProse, onSaveProse, currentSpark.linkedSceneId, currentSceneMemory?.sceneId]);
+  }, [draftProse, isEditingScript, activeProse, onAutosaveProse, onSaveProse, currentSpark.linkedSceneId, currentSceneMemory?.sceneId, targetSceneId]);
 
   const { metrics: scriptCadence } = useScriptCadence(activeProse || '');
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
@@ -1320,7 +1322,7 @@ export function SingleCardPromptCarousel({
       } catch {}
     }
 
-    onSaveProse?.(targetSceneId, trimmed);
+    (onAutosaveProse ?? onSaveProse)?.(targetSceneId, trimmed);
       }
 
       // 3. Fail-safe scratchpad backup to localStorage
@@ -1347,7 +1349,7 @@ export function SingleCardPromptCarousel({
         window.location.assign(`/studio/fireside?id=${sceneId}`);
       }
     },
-    [sparkDeck, currentIndex, onActivePromptChange, isEditingScript, handleSaveScript, draftProse, activeProse, targetSceneId, onSaveProse]
+    [sparkDeck, currentIndex, onActivePromptChange, isEditingScript, handleSaveScript, draftProse, activeProse, targetSceneId, onAutosaveProse, onSaveProse]
   );
 
   const currentText = currentSpark.sparks[currentLanguage] || currentSpark.sparks.en;
@@ -2742,6 +2744,74 @@ export function SingleCardPromptCarousel({
                     className="pt-0.5"
                     testIdPrefix="fireside-live-sensory-counters"
                   />
+
+                  {/* MW-445: Above-Keyboard Quick Writing Strip (Quiet Auto-Sync + 1-Tap Spell & Grammar + Done) */}
+                  <div
+                    data-testid="fireside-editor-quick-toolbar"
+                    className="flex flex-wrap items-center justify-between gap-2 pt-0.5"
+                  >
+                    <div className="text-[11px] font-mono min-h-[20px] flex items-center gap-1.5">
+                      {cloudSyncStatus === 'buffering' && (
+                        <span className="text-amber-300/85">✍️ Auto-saving…</span>
+                      )}
+                      {cloudSyncStatus === 'saving' && (
+                        <span className="text-sky-300 inline-flex items-center gap-1">
+                          <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
+                          <span>Syncing…</span>
+                        </span>
+                      )}
+                      {cloudSyncStatus === 'saved' && (
+                        <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Auto-saved</span>
+                        </span>
+                      )}
+                      {cloudSyncStatus === 'idle' && (
+                        <span className="text-stone-400">Auto-saves quietly as you write</span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="HS_FIRESIDE_TOP_POLISH_BTN"
+                        onClick={handlePolishScript}
+                        disabled={isPolishingScript || draftProse.trim().length < 5}
+                        title="Check UK spelling, capitalisation & grammar while keeping your voice"
+                        className="min-h-[36px] px-3 py-1 rounded-xl text-xs font-mono font-bold bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5"
+                      >
+                        {isPolishingScript ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                            <span>Checking…</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                            <span>Spell &amp; Grammar</span>
+                          </>
+                        )}
+                      </button>
+                      {isScriptPolished && originalScriptDraft !== null && (
+                        <button
+                          type="button"
+                          onClick={handleRevertScript}
+                          className="min-h-[36px] px-2.5 py-1 rounded-xl text-xs font-mono bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-300 transition-all cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3 text-stone-400" />
+                          <span>Undo</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        data-testid="HS_FIRESIDE_TOP_SAVE_BTN"
+                        onClick={handleSaveScript}
+                        className="min-h-[36px] px-3 py-1 rounded-xl text-xs font-mono font-bold bg-amber-500 hover:bg-amber-400 text-stone-950 transition-all cursor-pointer"
+                      >
+                        ✓ Done
+                      </button>
+                    </div>
+                  </div>
 
                   <NarrativeScriptInput
                     ref={sensoryEditorRef}
