@@ -704,12 +704,12 @@ export default function SoloStage({
   const [isInterviewerMinimised, setIsInterviewerMinimised] = useState(false);
 
   const defaultPrompterWidth = isInterviewMode 
-    ? (prompterSize === 'mini' ? 280 : prompterSize === 'sm' ? 440 : prompterSize === 'md' ? 620 : 800)
-    : (prompterSize === 'mini' ? 280 : prompterSize === 'sm' ? 480 : prompterSize === 'md' ? 680 : 880);
+    ? (prompterSize === 'mini' ? 320 : prompterSize === 'sm' ? 440 : prompterSize === 'md' ? 620 : 800)
+    : (prompterSize === 'mini' ? 320 : prompterSize === 'sm' ? 480 : prompterSize === 'md' ? 680 : 880);
 
   const defaultPrompterHeight = isInterviewMode
-    ? (prompterSize === 'mini' ? 180 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 420 : 500)
-    : (prompterSize === 'mini' ? 180 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 450 : 520);
+    ? (prompterSize === 'mini' ? 220 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 420 : 490)
+    : (prompterSize === 'mini' ? 220 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 440 : 500);
 
   const prompterWidth = customPrompterWidth ?? defaultPrompterWidth;
   const prompterHeight = customPrompterHeight ?? defaultPrompterHeight;
@@ -4540,13 +4540,22 @@ export default function SoloStage({
                x: 0,
                y: 0,
                width: "calc(100% - 24px)",
-               height: "calc(100% - 164px)"
+               height: "calc(100% - 196px)"
              } : isAlchemySaving || reviewTake || captureModality === 'raw' ? {
                opacity: 0,
                scale: 0.95,
                x: 800,
              } : isTableReadActive ? (
-                prompterSize === 'sm' ? {
+                prompterSize === 'mini' ? {
+                  opacity: 1,
+                  scale: 1,
+                  left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "calc(50% - 170px)",
+                  top: "14%",
+                  x: prompterDragOffset.x,
+                  y: prompterDragOffset.y,
+                  width: customPrompterWidth ?? 340,
+                  height: customPrompterHeight ?? 240,
+                } : prompterSize === 'sm' ? {
                   opacity: 1,
                   scale: 1,
                   left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "22.5%",
@@ -4572,27 +4581,54 @@ export default function SoloStage({
                   x: prompterDragOffset.x,
                   y: prompterDragOffset.y,
                   width: customPrompterWidth ?? "94%",
-                  height: customPrompterHeight ?? "76%",
+                  height: customPrompterHeight ?? "74%",
                 }
               ) : prompterLayout === 'center' ? (
                isInterviewMode ? {
                  opacity: 1,
                  scale: 1,
-                 left: `calc(50% - ${Math.round((customPrompterWidth ?? 680) / 2)}px)`,
+                 left: `calc(50% - ${Math.round((customPrompterWidth ?? defaultPrompterWidth) / 2)}px)`,
                  x: prompterDragOffset.x,
                  top: isInterviewerMinimised ? 104 : 180,
                  y: prompterDragOffset.y,
-                 width: customPrompterWidth ?? 680,
+                 width: customPrompterWidth ?? defaultPrompterWidth,
                  height: customPrompterHeight ?? (isInterviewerMinimised ? 420 : 340),
+               } : prompterSize === 'mini' ? {
+                 opacity: 1,
+                 scale: 1,
+                 left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "calc(50% - 160px)",
+                 top: "12%",
+                 x: prompterDragOffset.x,
+                 y: prompterDragOffset.y,
+                 width: customPrompterWidth ?? 320,
+                 height: customPrompterHeight ?? 220,
+               } : prompterSize === 'sm' ? {
+                 opacity: 1,
+                 scale: 1,
+                 left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "22.5%",
+                 top: "14%",
+                 x: prompterDragOffset.x,
+                 y: prompterDragOffset.y,
+                 width: customPrompterWidth ?? "55%",
+                 height: customPrompterHeight ?? "50%",
+               } : prompterSize === 'md' ? {
+                 opacity: 1,
+                 scale: 1,
+                 left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "15%",
+                 top: "12%",
+                 x: prompterDragOffset.x,
+                 y: prompterDragOffset.y,
+                 width: customPrompterWidth ?? "70%",
+                 height: customPrompterHeight ?? "60%",
                } : {
                  opacity: 1,
                  scale: 1,
-                 left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "12.5%",
-                 top: "15%",
+                 left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "8%",
+                 top: "64px",
                  x: prompterDragOffset.x,
                  y: prompterDragOffset.y,
-                 width: customPrompterWidth ?? "75%",
-                 height: customPrompterHeight ?? "65%",
+                 width: customPrompterWidth ?? "84%",
+                 height: customPrompterHeight ?? "68%",
                }
              ) : {
                opacity: 1,
@@ -4607,12 +4643,12 @@ export default function SoloStage({
              transition={isPrompterInteracting ? { duration: 0 } : { type: "spring", stiffness: 120, damping: 22 }}
              style={{
                touchAction: 'none',
-               maxHeight: isTheaterExpanded ? 'calc(100% - 164px)' : 'calc(100% - 176px)',
+               maxHeight: 'calc(100% - 196px)',
                ...(isTheaterExpanded ? { x: 0, y: 0 } : {})
              }}
              className={cn(
                "z-30 rounded-[2.5rem] shadow-2xl group/points overflow-hidden flex flex-col select-none relative",
-               isTheaterExpanded ? "absolute left-3 right-3 top-[52px] bottom-28 z-[55] rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl transition-all duration-300 ease-in-out cursor-default p-5 sm:p-6" : (prompterSize === 'mini' && !isTableReadActive) ? "p-4 bg-zinc-950/90" : "px-8 pt-6 pb-8",
+               isTheaterExpanded ? "absolute left-3 right-3 top-[52px] bottom-36 z-[55] rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl transition-all duration-300 ease-in-out cursor-default p-5 sm:p-6" : (prompterSize === 'mini' && !isTableReadActive) ? "p-4 bg-zinc-950/90" : "px-8 pt-6 pb-8",
                !isTheaterExpanded ? "cursor-grab active:cursor-grabbing" : "",
                (isMuted || !mounted || !techAlignmentConfirmed) && "hidden",
                isAlchemySaving || reviewTake || captureModality === 'raw' ? "opacity-0 pointer-events-none" : "opacity-100 blur-0",
@@ -4705,26 +4741,39 @@ export default function SoloStage({
                     </TooltipContent>
                   </Tooltip>
 
-                  {/* Prompter Size Tooltip */}
+                  {/* Prompter Size Tooltip — continuous 5-step loop (Mini → Small → Medium → Large → Maximum → Mini) */}
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <button 
                         data-hotspot-id="HS_PROMPTER_SIZE_BTN"
+                        data-prompter-scale={isTheaterExpanded ? 'max' : prompterSize}
+                        aria-label="Prompter Scale"
                         onClick={() => {
                           setCustomPrompterWidth(null);
                           setCustomPrompterHeight(null);
                           setPrompterDragOffset({ x: 0, y: 0 });
-                          setPrompterSize(prev => prev === 'mini' ? 'sm' : prev === 'sm' ? 'md' : prev === 'md' ? 'lg' : 'sm');
+                          if (isTheaterExpanded) {
+                            setIsTheaterExpanded(false);
+                            setPrompterSize('mini');
+                          } else if (prompterSize === 'mini') {
+                            setPrompterSize('sm');
+                          } else if (prompterSize === 'sm') {
+                            setPrompterSize('md');
+                          } else if (prompterSize === 'md') {
+                            setPrompterSize('lg');
+                          } else {
+                            setIsTheaterExpanded(true);
+                          }
                         }}
-                        className="p-1 rounded bg-white/5 border border-white/10 text-white/40 hover:text-white hover:bg-white/10 transition-all cursor-pointer flex items-center justify-center w-6 h-6 shrink-0"
+                        className="p-1 rounded bg-white/5 border border-white/10 text-white/60 hover:text-white hover:bg-white/10 transition-all cursor-pointer flex items-center justify-center w-6 h-6 shrink-0"
                       >
                         <Maximize2 className="w-3 h-3" />
                       </button>
                     </TooltipTrigger>
-                    <TooltipContent side="bottom" className="bg-neutral-950 border-white/10 max-w-[220px] p-3 text-xs leading-relaxed text-zinc-300 shadow-2xl z-[10002]">
+                    <TooltipContent side="bottom" className="bg-neutral-950 border-white/10 max-w-[240px] p-3 text-xs leading-relaxed text-zinc-300 shadow-2xl z-[10002]">
                       <div className="space-y-1">
                         <p className="font-bold text-[9px] uppercase tracking-widest text-cyan-400">Prompter Scale</p>
-                        <p className="text-[10px] text-zinc-400 leading-normal">Cycle prompter card dimensions (Small → Medium → Large → Mini).</p>
+                        <p className="text-[10px] text-zinc-400 leading-normal">Cycle prompter dimensions continuously (Mini → Small → Medium → Large → Maximum → Mini).</p>
                       </div>
                     </TooltipContent>
                   </Tooltip>

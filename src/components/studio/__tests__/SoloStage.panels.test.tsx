@@ -571,7 +571,7 @@ describe('SoloStage Calibration Panels Test', () => {
     expect(screen.getByText('Confirm Alignment')).toBeInTheDocument();
   });
 
-  it('MW-441 (3C): keeps Start Performance and bottom capture dock unoccluded at z-[70] with bottom-28 clearance in Maximum Theatre View', () => {
+  it('MW-441 (3C): keeps Start Performance and bottom capture dock unoccluded at z-[70] with bottom-36 clearance in Maximum Theatre View', () => {
     const formRef = React.createRef<any>();
     const { container } = render(
       <SoloStage 
@@ -592,8 +592,8 @@ describe('SoloStage Calibration Panels Test', () => {
 
     expect(screen.getByText('Exit Theatre')).toBeInTheDocument();
 
-    // Theatre container uses bottom-28 and z-[55] (never inset-3 covering the bottom bar)
-    const theatreShell = screen.getByText('Exit Theatre').closest('[class*="bottom-28"]') as HTMLElement;
+    // Theatre container uses bottom-36 and z-[55] (never inset-3 covering the bottom bar or Start Performance pill)
+    const theatreShell = screen.getByText('Exit Theatre').closest('[class*="bottom-36"]') as HTMLElement;
     expect(theatreShell).toBeTruthy();
     expect(theatreShell.className).toContain('z-[55]');
     expect(theatreShell.className).not.toContain('inset-3');
@@ -604,6 +604,52 @@ describe('SoloStage Calibration Panels Test', () => {
     expect(captureDock.className).toContain('z-[70]');
     const startPerformanceBtn = screen.getByRole('button', { name: /Start Performance/i });
     expect(startPerformanceBtn).toBeInTheDocument();
+  });
+
+  it('MW-442: cycles Prompter Scale continuously around Mini -> Small -> Medium -> Large -> Maximum -> Mini without freezing at Maximum', () => {
+    const formRef = React.createRef<any>();
+    const { container } = render(
+      <SoloStage 
+        data={initialMemory} 
+        update={mockUpdate} 
+        currentStage={2}
+        mentorActive={true}
+        formRef={formRef}
+      />
+    );
+
+    fireEvent.click(screen.getByText('Confirm Alignment'));
+
+    const scaleBtn = container.querySelector('[data-hotspot-id="HS_PROMPTER_SIZE_BTN"]') as HTMLButtonElement;
+    expect(scaleBtn).toBeTruthy();
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('md');
+
+    // md -> lg
+    fireEvent.click(scaleBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('lg');
+
+    // lg -> max (Theatre View)
+    fireEvent.click(scaleBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('max');
+    expect(screen.getByText('Exit Theatre')).toBeInTheDocument();
+
+    // max -> loops around to mini (exits Theatre View cleanly!)
+    fireEvent.click(scaleBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('mini');
+    expect(screen.getByText('Theatre View')).toBeInTheDocument();
+
+    // mini -> sm -> md
+    fireEvent.click(scaleBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('sm');
+    fireEvent.click(scaleBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('md');
+
+    // Also verify entering Maximum via Theatre View button then clicking Prompter Scale loops around immediately
+    const theatreBtn = container.querySelector('[data-hotspot-id="HS_PROMPTER_THEATER_BTN"]') as HTMLButtonElement;
+    fireEvent.click(theatreBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('max');
+    fireEvent.click(scaleBtn);
+    expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('mini');
   });
 });
 
