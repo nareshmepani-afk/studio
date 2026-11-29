@@ -570,6 +570,41 @@ describe('SoloStage Calibration Panels Test', () => {
     // Assert that it does NOT crash and renders active child elements
     expect(screen.getByText('Confirm Alignment')).toBeInTheDocument();
   });
+
+  it('MW-441 (3C): keeps Start Performance and bottom capture dock unoccluded at z-[70] with bottom-28 clearance in Maximum Theatre View', () => {
+    const formRef = React.createRef<any>();
+    const { container } = render(
+      <SoloStage 
+        data={initialMemory} 
+        update={mockUpdate} 
+        currentStage={2}
+        mentorActive={true}
+        formRef={formRef}
+      />
+    );
+
+    fireEvent.click(screen.getByText('Confirm Alignment'));
+
+    // Expand Teleprompter to Maximum Theatre View
+    const theatreBtn = container.querySelector('[data-hotspot-id="HS_PROMPTER_THEATER_BTN"]') as HTMLButtonElement;
+    expect(theatreBtn).toBeTruthy();
+    fireEvent.click(theatreBtn);
+
+    expect(screen.getByText('Exit Theatre')).toBeInTheDocument();
+
+    // Theatre container uses bottom-28 and z-[55] (never inset-3 covering the bottom bar)
+    const theatreShell = screen.getByText('Exit Theatre').closest('[class*="bottom-28"]') as HTMLElement;
+    expect(theatreShell).toBeTruthy();
+    expect(theatreShell.className).toContain('z-[55]');
+    expect(theatreShell.className).not.toContain('inset-3');
+
+    // Bottom capture dock & Start Performance button remain rendered and elevated at z-[70]
+    const captureDock = screen.getByTestId('stage-bottom-capture-dock');
+    expect(captureDock).toBeInTheDocument();
+    expect(captureDock.className).toContain('z-[70]');
+    const startPerformanceBtn = screen.getByRole('button', { name: /Start Performance/i });
+    expect(startPerformanceBtn).toBeInTheDocument();
+  });
 });
 
 

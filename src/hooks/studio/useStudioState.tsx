@@ -170,7 +170,7 @@ function URLStateSync({
 export const StudioProvider = ({ children, initialState }: { children: ReactNode, initialState?: Partial<StudioState> }) => {
   const [state, setState] = useState<StudioState>({
     isScrolling: false,
-    scrollSpeed: 0.4,
+    scrollSpeed: 1.0,
     fontSize: 32,
     isMirrored: false,
     script: 'Loading your script...',
@@ -397,9 +397,9 @@ export const StudioProvider = ({ children, initialState }: { children: ReactNode
   const actions: StudioActions = useMemo(() => ({
     toggleScrolling: () => setState(s => ({ ...s, isScrolling: !s.isScrolling })),
     setScrolling: (val) => setState(s => ({ ...s, isScrolling: val })),
-    setScrollSpeed: (speed) => setState(s => ({ ...s, scrollSpeed: speed })),
-    increaseSpeed: () => setState(s => ({ ...s, scrollSpeed: s.scrollSpeed + 0.5 })),
-    decreaseSpeed: () => setState(s => ({ ...s, scrollSpeed: Math.max(0.5, s.scrollSpeed - 0.5) })),
+    setScrollSpeed: (speed) => setState(s => ({ ...s, scrollSpeed: Math.round(speed * 10) / 10 })),
+    increaseSpeed: () => setState(s => ({ ...s, scrollSpeed: Math.min(2.5, Math.round((s.scrollSpeed + 0.1) * 10) / 10) })),
+    decreaseSpeed: () => setState(s => ({ ...s, scrollSpeed: Math.max(0.4, Math.round((s.scrollSpeed - 0.1) * 10) / 10) })),
     setFontSize: (size) => setState(s => ({ ...s, fontSize: size })),
     increaseFontSize: () => setState(s => ({ ...s, fontSize: s.fontSize + 4 })),
     decreaseFontSize: () => setState(s => ({ ...s, fontSize: Math.max(12, s.fontSize - 4) })),

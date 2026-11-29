@@ -708,8 +708,8 @@ export default function SoloStage({
     : (prompterSize === 'mini' ? 280 : prompterSize === 'sm' ? 480 : prompterSize === 'md' ? 680 : 880);
 
   const defaultPrompterHeight = isInterviewMode
-    ? (prompterSize === 'mini' ? 180 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 450 : 580)
-    : (prompterSize === 'mini' ? 180 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 500 : 640);
+    ? (prompterSize === 'mini' ? 180 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 420 : 500)
+    : (prompterSize === 'mini' ? 180 : prompterSize === 'sm' ? 340 : prompterSize === 'md' ? 450 : 520);
 
   const prompterWidth = customPrompterWidth ?? defaultPrompterWidth;
   const prompterHeight = customPrompterHeight ?? defaultPrompterHeight;
@@ -4536,11 +4536,11 @@ export default function SoloStage({
                opacity: 1,
                scale: 1,
                left: "12px",
-               top: "12px",
+               top: "52px",
                x: 0,
                y: 0,
                width: "calc(100% - 24px)",
-               height: "calc(100% - 24px)"
+               height: "calc(100% - 164px)"
              } : isAlchemySaving || reviewTake || captureModality === 'raw' ? {
                opacity: 0,
                scale: 0.95,
@@ -4607,11 +4607,12 @@ export default function SoloStage({
              transition={isPrompterInteracting ? { duration: 0 } : { type: "spring", stiffness: 120, damping: 22 }}
              style={{
                touchAction: 'none',
+               maxHeight: isTheaterExpanded ? 'calc(100% - 164px)' : 'calc(100% - 176px)',
                ...(isTheaterExpanded ? { x: 0, y: 0 } : {})
              }}
              className={cn(
                "z-30 rounded-[2.5rem] shadow-2xl group/points overflow-hidden flex flex-col select-none relative",
-               isTheaterExpanded ? "absolute inset-3 z-[60] rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl transition-all duration-300 ease-in-out cursor-default p-6 sm:p-8" : (prompterSize === 'mini' && !isTableReadActive) ? "p-4 bg-zinc-950/90" : "px-8 pt-6 pb-8",
+               isTheaterExpanded ? "absolute left-3 right-3 top-[52px] bottom-28 z-[55] rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl transition-all duration-300 ease-in-out cursor-default p-5 sm:p-6" : (prompterSize === 'mini' && !isTableReadActive) ? "p-4 bg-zinc-950/90" : "px-8 pt-6 pb-8",
                !isTheaterExpanded ? "cursor-grab active:cursor-grabbing" : "",
                (isMuted || !mounted || !techAlignmentConfirmed) && "hidden",
                isAlchemySaving || reviewTake || captureModality === 'raw' ? "opacity-0 pointer-events-none" : "opacity-100 blur-0",
@@ -4794,6 +4795,8 @@ export default function SoloStage({
                   isAlchemySaving={isAlchemySaving}
                   isAlchemyComplete={isAlchemyComplete}
                   onEditScript={() => setProductionStage(0)}
+                  onStartPerformance={handleStartCapture}
+                  isStageRecording={isRecording || isCountingIn}
                 />
               </div>
             </div>
@@ -4852,7 +4855,7 @@ export default function SoloStage({
             </div>
           )}
 
-             <div className="absolute inset-0 z-40 flex flex-col justify-between px-8 pt-4 pb-6 w-full mx-auto pointer-events-none">
+             <div className={cn("absolute inset-0 flex flex-col justify-between px-8 pt-4 pb-4 w-full mx-auto pointer-events-none", techAlignmentConfirmed ? "z-[70]" : "z-40")}>
                 {!isTableReadActive ? (
                   <div className="flex justify-between items-start w-full pointer-events-none">
                   <div className="flex items-center gap-3 pointer-events-auto">
@@ -5257,7 +5260,7 @@ export default function SoloStage({
              )}
 
              {techAlignmentConfirmed && !isMuted && (
-                <div className="flex justify-between items-center w-full px-12 pb-6 pointer-events-auto">
+                <div data-testid="stage-bottom-capture-dock" className="relative z-[70] flex justify-between items-center w-full px-12 pb-2 pointer-events-auto">
                    {captureModality === 'raw' ? (
                      /* Bottom-Left: Interactive visual microphone level meter bar (reopens Tech Scout when idle) */
                      <button

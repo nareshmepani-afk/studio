@@ -16,6 +16,7 @@ import {
   getBrakeDuration,
 } from '@/utils/scriptFormatter';
 import { PaceVisualiserGauge } from './Teleprompter';
+import { computeCalibratedScrollStep } from './VocalCoachModal';
 import {
   SpokenSlatePrompterCue,
   type RawCinemaSlateInput,
@@ -65,6 +66,7 @@ export const PopoutTeleprompter: React.FC = () => {
   const [showAnchor, setShowAnchor] = useState(true);
   const [showHelper, setShowHelper] = useState(true);
   const [showSelfie, setShowSelfie] = useState(true);
+  const [isBrakePulsing, setIsBrakePulsing] = useState(false);
   const [selfieStream, setSelfieStream] = useState<MediaStream | null>(null);
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [takeStatus, setTakeStatus] = useState<'recording' | 'saving' | 'compiled' | 'complete' | 'idle'>('idle');
@@ -789,15 +791,27 @@ export const PopoutTeleprompter: React.FC = () => {
 
   // Automatic scrolling loop inside popout
   useEffect(() => {
-    if (!isScrolling) return;
+    if (!isScrolling) {
+      setIsBrakePulsing(false);
+      return;
+    }
 
     let animationId: number;
+    let lastFrameTs: number | null = null;
     
     if (containerRef.current) {
       scrollAccumulatorRef.current = containerRef.current.scrollTop;
     }
 
-    const scroll = () => {
+    const scroll = (timestamp?: number) => {
+      const dtMs =
+        typeof timestamp === 'number' && lastFrameTs !== null
+          ? Math.max(0, timestamp - lastFrameTs)
+          : undefined;
+      if (typeof timestamp === 'number') {
+        lastFrameTs = timestamp;
+      }
+
       if (containerRef.current) {
         const container = containerRef.current;
         const currentMultiplier = isDamped.current ? 0.8 : 1.0;
@@ -834,6 +848,9 @@ export const PopoutTeleprompter: React.FC = () => {
             const duration = getBrakeDuration(activeSent.text);
             if (duration > 0) {
               isBraking.current = true;
+              if (activeSent.text.includes('//') || duration >= 450) {
+                setIsBrakePulsing(true);
+              }
               lastBrakedIndex.current = currentActiveIdx;
               
               if (brakeTimeoutRef.current) {
@@ -841,6 +858,7 @@ export const PopoutTeleprompter: React.FC = () => {
               }
               brakeTimeoutRef.current = setTimeout(() => {
                 isBraking.current = false;
+                setIsBrakePulsing(false);
               }, duration);
             }
           }
@@ -848,7 +866,8 @@ export const PopoutTeleprompter: React.FC = () => {
 
         const brakeMultiplier = isBraking.current ? 0 : 1.0;
         const leadInMultiplier = isSlateLeadInRef.current ? 0 : 1.0;
-        scrollAccumulatorRef.current += scrollSpeedRef.current * 0.4 * currentMultiplier * brakeMultiplier * leadInMultiplier;
+        const calibratedStep = computeCalibratedScrollStep(scrollSpeedRef.current, dtMs);
+        scrollAccumulatorRef.current += calibratedStep * currentMultiplier * brakeMultiplier * leadInMultiplier;
         
         const targetScroll = Math.floor(scrollAccumulatorRef.current);
         lastProgrammaticScrollTop.current = targetScroll;
@@ -994,27 +1013,46 @@ export const PopoutTeleprompter: React.FC = () => {
         )}
       </div>
 
-      {/* Dynamic Webcam Selfie Preview (Top Center) */}
+      {/* Dynamic Webcam Selfie Preview & Top-Centre Lens Bullseye */}
       {showSelfie && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-30 w-40 h-28 bg-zinc-900 border border-white/10 rounded-2xl overflow-hidden shadow-2xl transition-all duration-300 opacity-40 hover:opacity-100 flex items-center justify-center">
-          {selfieStream ? (
-            <video
-              ref={selfieVideoRef}
-              autoPlay
-              playsInline
-              muted
-              className="w-full h-full object-cover transform -scale-x-100"
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-zinc-950/90 text-zinc-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping mb-1.5" />
-              <span className="text-[8px] font-black uppercase tracking-widest text-emerald-300">OPTICS ENGAGED</span>
-              <span className="text-[7px] text-zinc-500 mt-0.5 leading-tight">Camera active on Main Studio Deck</span>
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-1.5">
+          <div
+            data-testid="popout-lens-bullseye"
+            data-brake-pulse={isBrakePulsing ? 'true' : 'false'}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[8px] font-mono font-black uppercase tracking-[0.18em] transition-all duration-300",
+              isBrakePulsing
+                ? "bg-sky-500/25 border-sky-400 text-sky-200 shadow-[0_0_18px_rgba(56,189,248,0.5)] scale-105"
+                : "bg-zinc-950/90 border-emerald-500/35 text-emerald-300"
+            )}
+          >
+            <span aria-hidden="true">◉ EYES TO CAMERA ↑</span>
+          </div>
+          <div
+            className={cn(
+              "relative w-36 h-24 bg-zinc-900 border border-white/10 rounded-2xl overflow-hidden shadow-2xl transition-all duration-300 flex items-center justify-center",
+              isScrolling || isRecording ? "opacity-45 hover:opacity-100" : "opacity-100"
+            )}
+          >
+            {selfieStream ? (
+              <video
+                ref={selfieVideoRef}
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover transform -scale-x-100"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-zinc-950/90 text-zinc-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping mb-1.5" />
+                <span className="text-[8px] font-black uppercase tracking-widest text-emerald-300">OPTICS ENGAGED</span>
+                <span className="text-[7px] text-zinc-500 mt-0.5 leading-tight">Camera active on Main Studio Deck</span>
+              </div>
+            )}
+            <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-zinc-950/80 border border-white/10 text-[8px] font-black uppercase tracking-widest text-zinc-300 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>SELFIE</span>
             </div>
-          )}
-          <div className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-zinc-950/80 border border-white/10 text-[8px] font-black uppercase tracking-widest text-zinc-300 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>SELFIE</span>
           </div>
         </div>
       )}
@@ -1235,7 +1273,13 @@ export const PopoutTeleprompter: React.FC = () => {
           isMirrored && "transform -scale-x-100"
         )}
       >
-        <div className="space-y-6 max-w-4xl mx-auto relative">
+        <div
+          data-lens-corridor={isScrolling || isRecording ? 'active' : 'wide'}
+          className={cn(
+            "space-y-6 mx-auto relative transition-all duration-500",
+            isScrolling || isRecording ? "max-w-[640px]" : "max-w-4xl"
+          )}
+        >
           {Boolean(selectedTake) && (
             <SpokenSlatePrompterCue
               meta={effectiveSlateMeta}

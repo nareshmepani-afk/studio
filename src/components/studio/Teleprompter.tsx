@@ -25,6 +25,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  VocalCoachModal,
+  computeCalibratedScrollStep,
+  estimateWpmFromMultiplier,
+} from './VocalCoachModal';
 
 interface TeleprompterProps {
   modalityMode?: 'scripted' | 'interview';
@@ -43,6 +48,8 @@ interface TeleprompterProps {
   isAlchemySaving?: boolean;
   isAlchemyComplete?: boolean;
   onEditScript?: () => void;
+  onStartPerformance?: () => void;
+  isStageRecording?: boolean;
 }
 
 export const highlightSensoryAnchors = (text: string): string => {
@@ -155,7 +162,9 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   hasRecordedTake = false,
   isAlchemySaving = false,
   isAlchemyComplete = false,
-  onEditScript
+  onEditScript,
+  onStartPerformance,
+  isStageRecording = false,
 }) => {
   const { 
     sessionId,
@@ -215,6 +224,14 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   // Option A: "ARM & ENGAGE" Master Ignition State & 3s Countdown Sequence
   const [isArmed, setIsArmed] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [showSelfie, setShowSelfie] = useState(true);
+  const [isVocalCoachOpen, setIsVocalCoachOpen] = useState(false);
+  const [isHeaderHovered, setIsHeaderHovered] = useState(false);
+  const [isBrakePulsing, setIsBrakePulsing] = useState(false);
+  const isRolling = Boolean(isScrolling || isRecording || isStageRecording);
+  const isChromeTucked = Boolean(
+    isRolling && !isHeaderHovered && !isMini && !isTableReadActive
+  );
   const slateMetadata = useMemorySlateMetadata(sessionId, narratorAgeAtTime);
   const [showSpokenSlate, setShowSpokenSlate] = useState<boolean>(() => {
     const cached = readPrompterSlateFromStorage(sessionId);
@@ -295,12 +312,17 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   useEffect(() => {
     if (!isScrolling) {
       cancelSlateLeadIn();
+      setIsBrakePulsing(false);
     }
   }, [isScrolling, cancelSlateLeadIn]);
 
   const handleActivateTeleprompter = useCallback(() => {
+    if (typeof onStartPerformance === 'function') {
+      onStartPerformance();
+      return;
+    }
     setCountdown(3);
-  }, []);
+  }, [onStartPerformance]);
 
   useEffect(() => {
     if (countdown === null) return;
@@ -478,8 +500,8 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
 
     const interval = setInterval(() => {
       if (isScrolling) {
-        // Calculate target WPM from active scroll speed (speed 1..10 maps to 70..200 WPM)
-        const targetWpm = Math.round(45 + scrollSpeedRef.current * 17);
+        // Calibrated WPM: 1.0x Conversational = ~132 WPM, 0.8x Dramatic = ~106 WPM, 1.2x Expressive = ~158 WPM
+        const targetWpm = estimateWpmFromMultiplier(scrollSpeedRef.current);
         setCurrentWpm((prev) => {
           if (prev === 0) return targetWpm;
           // EMA Formula: WPM_smoothed = (0.25 * targetWpm) + (0.75 * previousWpm)
@@ -974,17 +996,26 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   const isAiSpeaking = useRef<boolean>(false);
   const lastSpokenIndexRef = useRef<number>(-1);
 
-  // Smooth variable-speed auto-scroll using requestAnimationFrame with sub-pixel accumulator
+  // Smooth variable-speed auto-scroll using requestAnimationFrame with dt-normalised sub-pixel accumulator
   useEffect(() => {
     if (!isScrolling || modalityMode === 'interview' || isMini) return;
     
     let animationId: number;
+    let lastFrameTs: number | null = null;
     
     if (containerRef.current) {
       scrollAccumulatorRef.current = containerRef.current.scrollTop;
     }
     
-    const scroll = () => {
+    const scroll = (timestamp?: number) => {
+      const dtMs =
+        typeof timestamp === 'number' && lastFrameTs !== null
+          ? Math.max(0, timestamp - lastFrameTs)
+          : undefined;
+      if (typeof timestamp === 'number') {
+        lastFrameTs = timestamp;
+      }
+
       if (containerRef.current) {
         const container = containerRef.current;
         const activeSpeed = isTableReadActive && rehearsalSpeed !== undefined ? rehearsalSpeed : scrollSpeedRef.current;
@@ -1054,6 +1085,9 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
             const duration = getBrakeDuration(activeSent.text);
             if (duration > 0) {
               isBraking.current = true;
+              if (activeSent.text.includes('//') || duration >= 450) {
+                setIsBrakePulsing(true);
+              }
               lastBrakedIndex.current = currentActiveIdx;
               
               if (brakeTimeoutRef.current) {
@@ -1061,6 +1095,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
               }
               brakeTimeoutRef.current = setTimeout(() => {
                 isBraking.current = false;
+                setIsBrakePulsing(false);
               }, duration);
             }
           }
@@ -1069,7 +1104,8 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
         const aiMultiplier = isAiSpeaking.current ? 0 : 1.0;
         const brakeMultiplier = isBraking.current ? 0 : 1.0;
         const leadInMultiplier = isSlateLeadInRef.current ? 0 : 1.0;
-        scrollAccumulatorRef.current += activeSpeed * 0.4 * currentMultiplier * brakeMultiplier * aiMultiplier * leadInMultiplier;
+        const calibratedStep = computeCalibratedScrollStep(activeSpeed, dtMs);
+        scrollAccumulatorRef.current += calibratedStep * currentMultiplier * brakeMultiplier * aiMultiplier * leadInMultiplier;
         
         const targetScroll = Math.floor(scrollAccumulatorRef.current);
         lastProgrammaticScrollTop.current = targetScroll;
@@ -1378,247 +1414,403 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
 
   return (
     <div className="flex flex-col h-full w-full select-none">
-      {/* Control Header: UK English Labels */}
+      {/* Control Header: UK English Labels (Auto-tucks into slim 36px eye-line strip while rolling) */}
       {!isMini && !isTableReadActive && (
-        <div className="flex flex-wrap min-w-0 items-center justify-between gap-4 border-b border-white/5 pb-4 mb-4 shrink-0">
-          <div className="flex items-center gap-2">
-            {!isArmed && (
-              <button 
-                data-hotspot-id="HS_ACT3_TELEPROMPTER_ACTIVATE_BTN"
-                onClick={handleActivateTeleprompter}
-                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.5)] transition-all flex items-center gap-2 cursor-pointer active:scale-95 animate-pulse"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Activate Teleprompter</span>
-              </button>
-            )}
-
-            {modalityMode !== 'interview' && (
-              <button 
-                data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
-                onClick={toggleScrolling}
-                className={cn(
-                  "px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer",
-                  isScrolling ? "bg-emerald-500 text-slate-900 shadow-[0_0_15px_rgba(16,185,129,0.4)]" : "bg-white/5 border border-white/10 text-white hover:bg-white/10"
+        <div
+          data-testid="teleprompter-header-shell"
+          onMouseEnter={() => setIsHeaderHovered(true)}
+          onMouseLeave={() => setIsHeaderHovered(false)}
+          className="shrink-0"
+        >
+          {isChromeTucked ? (
+            <div
+              data-testid="teleprompter-tucked-strip"
+              className="h-9 flex items-center justify-between gap-3 border-b border-white/10 px-3 mb-2 rounded-xl bg-slate-950/75 backdrop-blur-md transition-all"
+            >
+              <div className="flex items-center gap-2.5">
+                {modalityMode !== 'interview' && (
+                  <button
+                    data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
+                    onClick={toggleScrolling}
+                    className={cn(
+                      "px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
+                      isScrolling
+                        ? "bg-emerald-500 text-slate-900 shadow-[0_0_12px_rgba(16,185,129,0.4)]"
+                        : "bg-white/10 border border-white/15 text-white hover:bg-white/15"
+                    )}
+                  >
+                    {isScrolling ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                    <span>{isScrolling ? 'Scrolling' : 'Scroll'}</span>
+                  </button>
                 )}
+                <PaceVisualiserGauge wpm={currentWpm} isScrolling={isScrolling} className="py-0.5 px-2.5 text-[9px]" />
+                <span className="text-[10px] font-mono font-bold text-emerald-400 tabular-nums">
+                  {scrollSpeed.toFixed(1)}x
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsHeaderHovered(true)}
+                className="text-[9px] font-mono uppercase tracking-widest text-zinc-400 hover:text-white transition-colors cursor-pointer bg-transparent border-0"
               >
-                {isScrolling ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                {isScrolling ? 'Scrolling' : 'Scroll'}
+                Hover or tap for setup controls ▾
               </button>
-            )}
-
-            {modalityMode === 'interview' && (
-              <button 
-                data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
-                onClick={() => window.dispatchEvent(new Event('studio-next-cue'))}
-                className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-sky-500 hover:bg-sky-600 text-slate-900 shadow-[0_0_15px_rgba(56,189,248,0.4)] transition-all flex items-center gap-2 cursor-pointer"
-              >
-                Next Cue
-              </button>
-            )}
-            
-            {modalityMode !== 'interview' && (
-              <>
-                <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40 whitespace-nowrap">SPEED MULTIPLIER</span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap min-w-0 items-center justify-between gap-3 border-b border-white/5 pb-3.5 mb-3 shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                {!isArmed && !isStageRecording && !isRecording && (
                   <button 
-                    data-hotspot-id="HS_PROMPTER_SPEED_DOWN_BTN"
-                    onClick={() => {
-                      const newSpeed = Math.max(0.5, scrollSpeed - 0.5);
-                      setScrollSpeed(newSpeed);
-                      console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
-                    }}
-                    className="p-1 rounded hover:bg-white/10 text-white/50 hover:text-white cursor-pointer"
+                    data-hotspot-id="HS_ACT3_TELEPROMPTER_ACTIVATE_BTN"
+                    onClick={handleActivateTeleprompter}
+                    title="Start live camera countdown and performance capture"
+                    className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-[0_0_20px_rgba(16,185,129,0.5)] transition-all flex items-center gap-2 cursor-pointer active:scale-95"
                   >
-                    <ChevronDown className="w-3 h-3" />
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Activate Teleprompter</span>
                   </button>
-                  <span className="text-[10px] font-mono font-bold text-emerald-400 w-6 text-center">{scrollSpeed.toFixed(1)}x</span>
-                  <button 
-                    data-hotspot-id="HS_PROMPTER_SPEED_UP_BTN"
-                    onClick={() => {
-                      const newSpeed = scrollSpeed + 0.5;
-                      setScrollSpeed(newSpeed);
-                      console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
-                    }}
-                    className="p-1 rounded hover:bg-white/10 text-white/50 hover:text-white cursor-pointer"
-                  >
-                    <ChevronUp className="w-3 h-3" />
-                  </button>
-                </div>
+                )}
 
-                {/* PACING CALIBRATION ACTIVE / Presets */}
-                <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5">
-                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40 whitespace-nowrap">PACING CALIBRATION ACTIVE</span>
-                  <div className="flex items-center gap-1">
+                {modalityMode !== 'interview' && (
+                  <button 
+                    data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
+                    onClick={toggleScrolling}
+                    title={
+                      isStageRecording || isRecording
+                        ? "Pause or resume teleprompter while camera records"
+                        : "Practice rehearsal only — camera does not record until Start Performance is clicked"
+                    }
+                    className={cn(
+                      "px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer",
+                      isScrolling ? "bg-emerald-500 text-slate-900 shadow-[0_0_15px_rgba(16,185,129,0.4)]" : "bg-white/5 border border-white/15 text-white hover:bg-white/10"
+                    )}
+                  >
+                    {isScrolling ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    {isScrolling ? 'Scrolling' : 'Scroll'}
+                  </button>
+                )}
+
+                {modalityMode === 'interview' && (
+                  <button 
+                    data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
+                    onClick={() => window.dispatchEvent(new Event('studio-next-cue'))}
+                    className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-sky-500 hover:bg-sky-600 text-slate-900 shadow-[0_0_15px_rgba(56,189,248,0.4)] transition-all flex items-center gap-2 cursor-pointer"
+                  >
+                    Next Cue
+                  </button>
+                )}
+                
+                {modalityMode !== 'interview' && (
+                  <>
+                    <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5">
+                      <span className="text-[9px] font-black uppercase tracking-widest text-white/40 whitespace-nowrap">SPEED MULTIPLIER</span>
+                      <button 
+                        data-hotspot-id="HS_PROMPTER_SPEED_DOWN_BTN"
+                        onClick={() => {
+                          const newSpeed = Math.max(0.4, Math.round((scrollSpeed - 0.1) * 10) / 10);
+                          setScrollSpeed(newSpeed);
+                          console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
+                        }}
+                        className="p-1 rounded hover:bg-white/10 text-white/60 hover:text-white cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                      <span className="text-[10px] font-mono font-bold text-emerald-400 w-8 text-center tabular-nums">{scrollSpeed.toFixed(1)}x</span>
+                      <button 
+                        data-hotspot-id="HS_PROMPTER_SPEED_UP_BTN"
+                        onClick={() => {
+                          const newSpeed = Math.min(2.5, Math.round((scrollSpeed + 0.1) * 10) / 10);
+                          setScrollSpeed(newSpeed);
+                          console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
+                        }}
+                        className="p-1 rounded hover:bg-white/10 text-white/60 hover:text-white cursor-pointer"
+                      >
+                        <ChevronUp className="w-3 h-3" />
+                      </button>
+                    </div>
+
+                    {/* PACING CALIBRATION ACTIVE / Tactile Preset Pill Buttons */}
+                    <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-2.5 py-1.5">
+                      <span className="text-[9px] font-black uppercase tracking-widest text-white/40 whitespace-nowrap">PACING CALIBRATION ACTIVE</span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-pressed={Math.abs(scrollSpeed - 0.8) < 0.01}
+                          onClick={() => {
+                            setScrollSpeed(0.8);
+                            console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
+                          }}
+                          title="Dramatic Read (~106 WPM)"
+                          className={cn(
+                            "px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95",
+                            Math.abs(scrollSpeed - 0.8) < 0.01
+                              ? "bg-amber-500/25 text-amber-200 border border-amber-400/50 shadow-[0_0_12px_rgba(245,158,11,0.25)]"
+                              : "bg-white/[0.06] border border-white/15 text-white/80 hover:text-white hover:bg-white/12 hover:border-white/25"
+                          )}
+                        >
+                          Dramatic
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={Math.abs(scrollSpeed - 1.0) < 0.01}
+                          onClick={() => {
+                            setScrollSpeed(1.0);
+                            console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
+                          }}
+                          title="Conversational Default (~132 WPM)"
+                          className={cn(
+                            "px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95",
+                            Math.abs(scrollSpeed - 1.0) < 0.01
+                              ? "bg-emerald-500/25 text-emerald-200 border border-emerald-400/50 shadow-[0_0_12px_rgba(16,185,129,0.28)]"
+                              : "bg-white/[0.06] border border-white/15 text-white/80 hover:text-white hover:bg-white/12 hover:border-white/25"
+                          )}
+                        >
+                          Conversational
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={Math.abs(scrollSpeed - 1.2) < 0.01}
+                          onClick={() => {
+                            setScrollSpeed(1.2);
+                            console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
+                          }}
+                          title="Expressive Delivery (~158 WPM)"
+                          className={cn(
+                            "px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider transition-all cursor-pointer active:scale-95",
+                            Math.abs(scrollSpeed - 1.2) < 0.01
+                              ? "bg-sky-500/25 text-sky-200 border border-sky-400/50 shadow-[0_0_12px_rgba(56,189,248,0.25)]"
+                              : "bg-white/[0.06] border border-white/15 text-white/80 hover:text-white hover:bg-white/12 hover:border-white/25"
+                          )}
+                        >
+                          Expressive
+                        </button>
+                        {Math.abs(scrollSpeed - 0.8) >= 0.01 &&
+                          Math.abs(scrollSpeed - 1.0) >= 0.01 &&
+                          Math.abs(scrollSpeed - 1.2) >= 0.01 && (
+                            <span
+                              data-testid="pacing-custom-badge"
+                              className="px-2 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/40 text-[8px] font-mono font-bold uppercase tracking-wider text-violet-200"
+                            >
+                              Custom
+                            </span>
+                          )}
+                      </div>
+                    </div>
+
+                    {/* MW-441: 35s Vocal Coach Trigger */}
+                    <button
+                      type="button"
+                      data-testid="open-vocal-coach-btn"
+                      data-hotspot-id="HS_PROMPTER_VOCAL_COACH_BTN"
+                      onClick={() => setIsVocalCoachOpen(true)}
+                      title="Open 35-second Breathwork, Warm-Up Passage & WPM Auto-Calibrator"
+                      className="px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider border border-cyan-400/40 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 shadow-[0_0_14px_rgba(34,211,238,0.2)] transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                    >
+                      <span aria-hidden="true">🎙️</span>
+                      <span>Vocal Coach</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Settings in header only if selfie stream is not active or in Theater mode */}
+              {(!stream || isMini || isTheaterExpanded) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <TooltipProvider delayDuration={300}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          onClick={toggleMirror}
+                          title="Mirror Mode"
+                          className={cn(
+                            "p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5",
+                            isMirrored ? "bg-amber-500/10 border-amber-500/30 text-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.2)]" : "bg-white/5 border-white/10 text-white/60 hover:text-white"
+                          )}
+                        >
+                          <FlipHorizontal className="w-4 h-4" />
+                          <span className="text-[9px] font-black uppercase tracking-widest">Mirror</span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="bg-neutral-950 border-white/5 max-w-[280px] p-3 text-xs leading-relaxed text-zinc-300">
+                        <div className="space-y-2">
+                          <p className="font-bold text-[9px] uppercase tracking-widest text-amber-400">Mirror Mode Guidance</p>
+                          <p className="text-[11px] text-zinc-400">Flips script text horizontally so it appears normal when reflected on a physical teleprompter glass hood.</p>
+                          <div className="space-y-1.5 pt-1 text-[11px]">
+                            <div className="flex gap-1.5 items-start">
+                              <span>🔴</span>
+                              <p><strong className="text-white">ON:</strong> Using a physical teleprompter glass hood in front of the camera lens.</p>
+                            </div>
+                            <div className="flex gap-1.5 items-start">
+                              <span>⚪</span>
+                              <p><strong className="text-white">OFF:</strong> Reading straight off a computer, laptop, or mobile screen.</p>
+                            </div>
+                          </div>
+                        </div>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+
+                  <TooltipProvider delayDuration={300}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          onClick={onTheaterExpandToggle || handlePopout}
+                          title={onTheaterExpandToggle ? (isTheaterExpanded ? "Contract Teleprompter View" : "Expand Teleprompter View") : "Pop Out Teleprompter"}
+                          className={cn(
+                            "p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5",
+                            isTheaterExpanded ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "border-white/10 bg-white/5 text-white/60 hover:text-white hover:bg-white/10"
+                          )}
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          <span className="text-[9px] font-black uppercase tracking-widest">
+                            {onTheaterExpandToggle ? (isTheaterExpanded ? "Contract" : "Expand") : "Pop Out"}
+                          </span>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom" className="bg-neutral-950 border-white/5 max-w-[280px] p-3 text-xs leading-relaxed text-zinc-300">
+                        <div className="space-y-1.5">
+                          <p className="font-bold text-[9px] uppercase tracking-widest text-cyan-400">
+                            {onTheaterExpandToggle ? (isTheaterExpanded ? "Contract View" : "Expand Teleprompter") : "Pop Out Teleprompter"}
+                          </p>
+                          <p className="text-[11px] text-zinc-400">
+                            {onTheaterExpandToggle 
+                              ? (isTheaterExpanded ? "Return teleprompter to standard stage layout." : "Expand the teleprompter inline to take over the studio screen for maximum readability.")
+                              : "Open a standalone, bezel-less window aligned right below the camera lens."}
+                          </p>
+                        </div>
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+
+                  {/* MW-35 Teleprompter Pace Visualiser */}
+                  <PaceVisualiserGauge wpm={currentWpm} isScrolling={isScrolling} />
+
+                  <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
+                    <span className="text-[8px] font-black uppercase tracking-widest text-white/30 px-1">Optimised Layout</span>
+                    <button onClick={handleDecreaseFontSize} className="p-1 hover:bg-white/10 text-white/50 hover:text-white font-black text-xs px-2 cursor-pointer">-</button>
+                    <span className="text-[10px] font-mono font-bold text-white/70 w-8 text-center">{fontSize}px</span>
+                    <button onClick={handleIncreaseFontSize} className="p-1 hover:bg-white/10 text-white/50 hover:text-white font-black text-xs px-2 cursor-pointer">+</button>
+                  </div>
+
+                  {/* Vocal Cadence settings group (MW-61) */}
+                  <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
+                    <span className="text-[8px] font-black uppercase tracking-widest text-white/30 px-1">Vocal Coaching</span>
                     <button
                       onClick={() => {
-                        setScrollSpeed(0.8);
+                        const nextVal = !showBreathingMarks;
+                        setShowBreathingMarks(nextVal);
                         console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
                       }}
-                      title="Dramatic Read (~110 WPM)"
+                      title="Show Theatrical Breathing Marks"
                       className={cn(
-                        "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
-                        Math.abs(scrollSpeed - 0.8) < 0.01 ? "bg-amber-500/25 text-amber-300 border border-amber-500/30 shadow-[0_0_10px_rgba(245,158,11,0.2)]" : "text-white/60 hover:text-white hover:bg-white/5"
+                        "px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
+                        showBreathingMarks ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.2)]" : "bg-white/[0.06] border border-white/15 text-white/75 hover:text-white hover:bg-white/12"
                       )}
                     >
-                      Dramatic
+                      Slashes
                     </button>
                     <button
                       onClick={() => {
-                        setScrollSpeed(1.0);
+                        const nextVal = !enablePunctuationBraking;
+                        setEnablePunctuationBraking(nextVal);
                         console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
                       }}
-                      title="Conversational (~140 WPM)"
+                      title="Enable Smart Punctuation Braking"
                       className={cn(
-                        "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
-                        Math.abs(scrollSpeed - 1.0) < 0.01 ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.2)]" : "text-white/60 hover:text-white hover:bg-white/5"
+                        "px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
+                        enablePunctuationBraking ? "bg-sky-500/25 text-sky-300 border border-sky-500/30 shadow-[0_0_10px_rgba(56,189,248,0.2)]" : "bg-white/[0.06] border border-white/15 text-white/75 hover:text-white hover:bg-white/12"
                       )}
                     >
-                      Conversational
+                      Brakes
                     </button>
                     <button
                       onClick={() => {
-                        setScrollSpeed(1.2);
+                        const nextVal = !isolateSentenceHighlight;
+                        setIsolateSentenceHighlight(nextVal);
                         console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
                       }}
-                      title="Expressive Delivery (~170 WPM)"
+                      title="Isolate Active Sentence Highlight"
                       className={cn(
-                        "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
-                        Math.abs(scrollSpeed - 1.2) < 0.01 ? "bg-sky-500/25 text-sky-300 border border-sky-500/30 shadow-[0_0_10px_rgba(56,189,248,0.2)]" : "text-white/60 hover:text-white hover:bg-white/5"
+                        "px-2 py-0.5 rounded-lg text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
+                        isolateSentenceHighlight ? "bg-purple-500/25 text-purple-300 border border-purple-500/30 shadow-[0_0_10px_rgba(168,85,247,0.2)]" : "bg-white/[0.06] border border-white/15 text-white/75 hover:text-white hover:bg-white/12"
                       )}
                     >
-                      Expressive
+                      Highlight
                     </button>
                   </div>
                 </div>
-              </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MW-441: Top-Centre Eye-Line Selfie Dock + Lens Bullseye (x = 50% beneath physical webcam) */}
+      {!isMini && (
+        <div
+          data-testid="top-centre-lens-dock"
+          className="w-full flex flex-col items-center justify-center gap-1.5 mb-2.5 shrink-0 select-none"
+        >
+          <div className="flex items-center justify-center gap-2">
+            <div
+              data-testid="top-centre-lens-bullseye"
+              data-brake-pulse={isBrakePulsing ? 'true' : 'false'}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[9px] font-mono font-black uppercase tracking-[0.18em] transition-all duration-300",
+                isBrakePulsing
+                  ? "bg-sky-500/25 border-sky-400 text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.5)] scale-105"
+                  : "bg-emerald-950/50 border-emerald-500/30 text-emerald-300/90"
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "w-2 h-2 rounded-full",
+                  isBrakePulsing ? "bg-sky-300 animate-ping" : "bg-emerald-400 animate-pulse"
+                )}
+              />
+              <span aria-hidden="true">◉ EYES TO CAMERA ↑</span>
+            </div>
+
+            {stream && (
+              <button
+                type="button"
+                data-testid="toggle-selfie-dock-btn"
+                onClick={() => setShowSelfie((prev) => !prev)}
+                className="px-2 py-0.5 rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-[8px] font-mono font-bold uppercase tracking-wider text-zinc-300 hover:text-white transition-colors cursor-pointer"
+              >
+                {showSelfie ? 'Hide Selfie' : 'Show Selfie'}
+              </button>
             )}
           </div>
 
-          {/* Settings in header only if selfie stream is not active or in Theater mode */}
-          {(!stream || isMini || isTheaterExpanded) && (
-            <div className="flex items-center gap-2">
-              <TooltipProvider delayDuration={300}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      onClick={toggleMirror}
-                      title="Mirror Mode"
-                      className={cn(
-                        "p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5",
-                        isMirrored ? "bg-amber-500/10 border-amber-500/30 text-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.2)]" : "bg-white/5 border-white/10 text-white/60 hover:text-white"
-                      )}
-                    >
-                      <FlipHorizontal className="w-4 h-4" />
-                      <span className="text-[9px] font-black uppercase tracking-widest">Mirror</span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="bg-neutral-950 border-white/5 max-w-[280px] p-3 text-xs leading-relaxed text-zinc-300">
-                    <div className="space-y-2">
-                      <p className="font-bold text-[9px] uppercase tracking-widest text-amber-400">Mirror Mode Guidance</p>
-                      <p className="text-[11px] text-zinc-400">Flips script text horizontally so it appears normal when reflected on a physical teleprompter glass hood.</p>
-                      <div className="space-y-1.5 pt-1 text-[11px]">
-                        <div className="flex gap-1.5 items-start">
-                          <span>🔴</span>
-                          <p><strong className="text-white">ON:</strong> Using a physical teleprompter glass hood in front of the camera lens.</p>
-                        </div>
-                        <div className="flex gap-1.5 items-start">
-                          <span>⚪</span>
-                          <p><strong className="text-white">OFF:</strong> Reading straight off a computer, laptop, or mobile screen.</p>
-                        </div>
-                      </div>
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-
-              <TooltipProvider delayDuration={300}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      onClick={onTheaterExpandToggle || handlePopout}
-                      title={onTheaterExpandToggle ? (isTheaterExpanded ? "Contract Teleprompter View" : "Expand Teleprompter View") : "Pop Out Teleprompter"}
-                      className={cn(
-                        "p-2 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5",
-                        isTheaterExpanded ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "border-white/10 bg-white/5 text-white/60 hover:text-white hover:bg-white/10"
-                      )}
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      <span className="text-[9px] font-black uppercase tracking-widest">
-                        {onTheaterExpandToggle ? (isTheaterExpanded ? "Contract" : "Expand") : "Pop Out"}
-                      </span>
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom" className="bg-neutral-950 border-white/5 max-w-[280px] p-3 text-xs leading-relaxed text-zinc-300">
-                    <div className="space-y-1.5">
-                      <p className="font-bold text-[9px] uppercase tracking-widest text-cyan-400">
-                        {onTheaterExpandToggle ? (isTheaterExpanded ? "Contract View" : "Expand Teleprompter") : "Pop Out Teleprompter"}
-                      </p>
-                      <p className="text-[11px] text-zinc-400">
-                        {onTheaterExpandToggle 
-                          ? (isTheaterExpanded ? "Return teleprompter to standard stage layout." : "Expand the teleprompter inline to take over the studio screen for maximum readability.")
-                          : "Open a standalone, bezel-less window aligned right below the camera lens."}
-                      </p>
-                    </div>
-                  </TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-
-              {/* MW-35 Teleprompter Pace Visualiser */}
-              <PaceVisualiserGauge wpm={currentWpm} isScrolling={isScrolling} />
-
-              <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
-                <span className="text-[8px] font-black uppercase tracking-widest text-white/30 px-1">Optimised Layout</span>
-                <button onClick={handleDecreaseFontSize} className="p-1 hover:bg-white/10 text-white/50 hover:text-white font-black text-xs px-2 cursor-pointer">-</button>
-                <span className="text-[10px] font-mono font-bold text-white/70 w-8 text-center">{fontSize}px</span>
-                <button onClick={handleIncreaseFontSize} className="p-1 hover:bg-white/10 text-white/50 hover:text-white font-black text-xs px-2 cursor-pointer">+</button>
-              </div>
-
-              {/* Vocal Cadence settings group (MW-61) */}
-              <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
-                <span className="text-[8px] font-black uppercase tracking-widest text-white/30 px-1">Vocal Coaching</span>
-                <button
-                  onClick={() => {
-                    const nextVal = !showBreathingMarks;
-                    setShowBreathingMarks(nextVal);
-                    console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
-                  }}
-                  title="Show Theatrical Breathing Marks"
-                  className={cn(
-                    "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
-                    showBreathingMarks ? "bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 shadow-[0_0_10px_rgba(16,185,129,0.2)]" : "text-white/60 hover:text-white hover:bg-white/5"
-                  )}
-                >
-                  Slashes
-                </button>
-                <button
-                  onClick={() => {
-                    const nextVal = !enablePunctuationBraking;
-                    setEnablePunctuationBraking(nextVal);
-                    console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
-                  }}
-                  title="Enable Smart Punctuation Braking"
-                  className={cn(
-                    "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
-                    enablePunctuationBraking ? "bg-sky-500/25 text-sky-300 border border-sky-500/30 shadow-[0_0_10px_rgba(56,189,248,0.2)]" : "text-white/60 hover:text-white hover:bg-white/5"
-                  )}
-                >
-                  Brakes
-                </button>
-                <button
-                  onClick={() => {
-                    const nextVal = !isolateSentenceHighlight;
-                    setIsolateSentenceHighlight(nextVal);
-                    console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
-                  }}
-                  title="Isolate Active Sentence Highlight"
-                  className={cn(
-                    "px-2 py-0.5 rounded text-[8px] font-black uppercase tracking-wider transition-all cursor-pointer",
-                    isolateSentenceHighlight ? "bg-purple-500/25 text-purple-300 border border-purple-500/30 shadow-[0_0_10px_rgba(168,85,247,0.2)]" : "text-white/60 hover:text-white hover:bg-white/5"
-                  )}
-                >
-                  Highlight
-                </button>
+          {stream && showSelfie && (
+            <div
+              data-testid="top-centre-selfie-preview"
+              data-rolling-dimmed={isRolling ? 'true' : 'false'}
+              className={cn(
+                "relative w-24 h-[60px] rounded-2xl overflow-hidden border border-emerald-400/30 shadow-[0_6px_20px_rgba(0,0,0,0.55)] bg-zinc-950 transition-opacity duration-300",
+                isRolling ? "opacity-45 hover:opacity-100" : "opacity-100"
+              )}
+            >
+              <video
+                autoPlay
+                playsInline
+                muted
+                className="w-full h-full object-cover scale-x-[-1]"
+                ref={(el) => {
+                  if (el && stream && el.srcObject !== stream) {
+                    el.srcObject = stream;
+                    const playPromise = el.play();
+                    if (playPromise !== undefined) {
+                      playPromise.catch((e) => console.warn("Selfie play error:", e));
+                    }
+                  }
+                }}
+              />
+              <div className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/65 border border-white/10 text-[7px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
+                <span aria-hidden="true">Selfie</span>
               </div>
             </div>
           )}
@@ -1654,7 +1846,15 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
             isMirrored && "transform -scale-x-100"
           )}
         >
-          <div className={cn("prose-invert opacity-90 select-none", isMini ? "pb-[180px] space-y-4" : "pb-[480px] space-y-8")}>
+          <div
+            data-testid="teleprompter-prose-corridor"
+            data-lens-corridor={isRolling && !isMini ? 'active' : 'wide'}
+            className={cn(
+              "prose-invert opacity-90 select-none transition-all duration-500",
+              isMini ? "pb-[180px] space-y-4" : "pb-[480px] space-y-8",
+              isRolling && !isMini && "max-w-[640px] mx-auto px-2"
+            )}
+          >
             {!selectedTake ? (
               <div className="flex flex-col items-center justify-center text-center p-8 border border-white/5 bg-zinc-950/40 rounded-3xl backdrop-blur-sm max-w-lg mx-auto mt-12 space-y-4 shadow-xl">
                 <div className="p-3.5 bg-amber-500/10 text-amber-400 rounded-2xl border border-amber-500/20 shadow-[0_0_15px_rgba(245,158,11,0.15)] animate-pulse">
@@ -1741,32 +1941,19 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
           </div>
         </div>
 
-        {/* Right Column: Visual Controls & Selfie Sidebar (Active Camera/Rehearsal Mode) */}
+        {/* Right Column: Visual Controls Sidebar (Selfie moved to Top-Centre Lens Dock for direct webcam eye contact) */}
         {(!isMini || isTableReadActive) && (stream || isTableReadActive) && (
-          <div className="w-[124px] flex-none flex flex-col gap-3.5 border-l border-white/5 pl-4 shrink-0 overflow-y-auto custom-scrollbar select-none">
-            {/* Live Selfie Monitor */}
-            {stream && (
-              <div className="relative w-full aspect-[4/3] rounded-2xl overflow-hidden border border-white/10 shadow-[0_4px_20px_rgba(0,0,0,0.4)] bg-zinc-950 shrink-0">
-                <video
-                  autoPlay
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover scale-x-[-1]"
-                  ref={(el) => {
-                    if (el && stream && el.srcObject !== stream) {
-                      el.srcObject = stream;
-                      const playPromise = el.play();
-                      if (playPromise !== undefined) {
-                        playPromise.catch(e => console.warn("Selfie play error:", e));
-                      }
-                    }
-                  }}
-                />
-                <div className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/60 border border-white/10 text-[7px] font-black uppercase tracking-wider text-emerald-400 flex items-center gap-1 shadow-sm">
-                  <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>Selfie</span>
-                </div>
-              </div>
+          <div className="w-[124px] flex-none flex flex-col gap-3 border-l border-white/5 pl-4 shrink-0 overflow-y-auto custom-scrollbar select-none">
+            {!isTableReadActive && (
+              <button
+                type="button"
+                onClick={() => setIsVocalCoachOpen(true)}
+                title="35s Breathwork & WPM Auto-Calibrator"
+                className="w-full py-2 rounded-xl border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-[9px] font-black uppercase tracking-widest transition-all cursor-pointer flex items-center justify-center gap-1"
+              >
+                <span aria-hidden="true">🎙️</span>
+                <span>Coach</span>
+              </button>
             )}
 
             {/* MW-35 Teleprompter Pace Visualiser Gauge in Sidebar */}
@@ -1969,7 +2156,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
             <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-lg px-1.5 py-0.5">
               <button 
                 onClick={() => {
-                  const newSpeed = Math.max(0.5, scrollSpeed - 0.5);
+                  const newSpeed = Math.max(0.4, Math.round((scrollSpeed - 0.1) * 10) / 10);
                   setScrollSpeed(newSpeed);
                   console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
                 }}
@@ -1980,7 +2167,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
               <span className="text-[9px] font-mono font-bold text-emerald-400 w-5 text-center">{scrollSpeed.toFixed(1)}</span>
               <button 
                 onClick={() => {
-                  const newSpeed = scrollSpeed + 0.5;
+                  const newSpeed = Math.min(2.5, Math.round((scrollSpeed + 0.1) * 10) / 10);
                   setScrollSpeed(newSpeed);
                   console.log("LOCAL PACING OVERRIDE EMITTED // BROADCAST ROUTE SECURE");
                 }}
@@ -2099,6 +2286,43 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
         </div>,
         document.body
       )}
+
+      <VocalCoachModal
+        isOpen={isVocalCoachOpen}
+        onClose={() => setIsVocalCoachOpen(false)}
+        stream={stream}
+        fontSize={fontSize}
+        scrollSpeed={scrollSpeed}
+        onChangeFontSize={(nextSize) => {
+          const maxAllowed = isTheaterExpanded ? 48 : 36;
+          const clamped = Math.min(maxAllowed, Math.max(12, nextSize));
+          if (typeof setFontSize === 'function') {
+            setFontSize(clamped);
+          } else if (clamped > fontSize) {
+            increaseFontSize();
+          } else if (clamped < fontSize) {
+            decreaseFontSize();
+          }
+        }}
+        onApplyCalibration={(nextSpeed, nextFontSize) => {
+          setScrollSpeed(nextSpeed);
+          const maxAllowed = isTheaterExpanded ? 48 : 36;
+          const clampedFont = Math.min(maxAllowed, Math.max(12, nextFontSize));
+          if (typeof setFontSize === 'function') {
+            setFontSize(clampedFont);
+          }
+          if (sessionId && typeof BroadcastChannel !== 'undefined') {
+            const channel = new BroadcastChannel(`teleprompter_sync_${sessionId}`);
+            channel.postMessage({
+              type: 'state',
+              scrollSpeed: nextSpeed,
+              fontSize: clampedFont,
+              sender: 'main',
+            });
+            channel.close();
+          }
+        }}
+      />
     </div>
   );
 };

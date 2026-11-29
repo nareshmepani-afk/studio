@@ -164,7 +164,7 @@ describe('Teleprompter Component', () => {
     expect(screen.getByTestId('pause-icon')).toBeInTheDocument();
   });
 
-  it('adjusts speed values on click', () => {
+  it('adjusts speed values in 0.1x steps on click', () => {
     mockUseStudioState.mockReturnValue({
       selectedTake: null,
       script: 'Script content',
@@ -180,16 +180,15 @@ describe('Teleprompter Component', () => {
 
     render(<Teleprompter />);
     
-    // Find the decrease speed button (chevron down icon wrapper or specific layout)
-    // Decreasing speed (Math.max(0.5, scrollSpeed - 0.5)) -> triggers setScrollSpeed with 1.5
+    // Decreasing speed by 0.1x -> triggers setScrollSpeed with 1.9
     const chevronDownBtn = screen.getByTestId('chevron-down-icon').closest('button');
     if (chevronDownBtn) fireEvent.click(chevronDownBtn);
-    expect(mockActions.setScrollSpeed).toHaveBeenCalledWith(1.5);
+    expect(mockActions.setScrollSpeed).toHaveBeenCalledWith(1.9);
 
-    // Increasing speed (scrollSpeed + 0.5) -> triggers setScrollSpeed with 2.5
+    // Increasing speed by 0.1x -> triggers setScrollSpeed with 2.1
     const chevronUpBtn = screen.getByTestId('chevron-up-icon').closest('button');
     if (chevronUpBtn) fireEvent.click(chevronUpBtn);
-    expect(mockActions.setScrollSpeed).toHaveBeenCalledWith(2.5);
+    expect(mockActions.setScrollSpeed).toHaveBeenCalledWith(2.1);
   });
 
   it('triggers mirror mode toggle', () => {
@@ -333,5 +332,40 @@ describe('Teleprompter Component', () => {
     const doubleTooltip = screen.getByTestId('teleprompter-cue-tooltip');
     expect(doubleTooltip).toHaveTextContent('CADENCE CUE • DEEP BREATH ( // )');
     expect(doubleTooltip).toHaveTextContent('Full sentence brake (~0.5s)');
+
+    // MW-441: Verify double slash renders aria-hidden eye-contact SVG cue without adding extra spoken words
+    expect(doubleSlashEl.getAttribute('data-eye-contact-cue')).toBe('true');
+    const eyeSvg = doubleSlashEl.querySelector('[data-testid="double-slash-eye-icon"]');
+    expect(eyeSvg).toBeTruthy();
+    expect(eyeSvg?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('MW-441: marks Conversational (1.0x) as active tactile preset by default and routes Activate Teleprompter to onStartPerformance', () => {
+    const onStartPerformance = vi.fn();
+    mockUseStudioState.mockReturnValue({
+      selectedTake: 'Warm family kitchen memory.',
+      script: '',
+      isScrolling: false,
+      scrollSpeed: 1.0,
+      fontSize: 24,
+      isMirrored: false,
+      showBreathingMarks: true,
+      enablePunctuationBraking: true,
+      isolateSentenceHighlight: false,
+      actions: mockActions
+    });
+
+    render(<Teleprompter onStartPerformance={onStartPerformance} />);
+
+    const conversationalBtn = screen.getByRole('button', { name: 'Conversational' });
+    const dramaticBtn = screen.getByRole('button', { name: 'Dramatic' });
+    expect(conversationalBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(dramaticBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(dramaticBtn.className).toContain('border-white/15');
+    expect(screen.queryByTestId('pacing-custom-badge')).toBeNull();
+
+    const activateBtn = screen.getByRole('button', { name: /Activate Teleprompter/i });
+    fireEvent.click(activateBtn);
+    expect(onStartPerformance).toHaveBeenCalledTimes(1);
   });
 });
