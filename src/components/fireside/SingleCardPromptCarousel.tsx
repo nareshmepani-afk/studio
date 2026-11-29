@@ -80,7 +80,16 @@ import { FiresideWalkthroughCard } from '@/components/fireside/FiresideWalkthrou
 import { OrientationSoundcheckDock } from '@/components/fireside/OrientationSoundcheckDock';
 import { ChapterSpineRail, type ChapterSpineScene } from '@/components/navigation/ChapterSpineRail';
 import { HeirloomFolioSpine } from '@/components/navigation/folio/HeirloomFolioSpine';
-import { checkAndPolishGrammar } from '@/actions/aiWeaver';
+import { checkAndPolishGrammar, generateDraftOptions } from '@/actions/aiWeaver';
+import {
+  FiresideVisionWeaveBar,
+  buildCompleteFiveVisions,
+  resolveRevertibleOriginalDraft,
+  type FiresideSceneVisionDeck,
+  type FiresideVisionTake,
+  type SoundstageVisionKey,
+  type PersistVisionSelectionPayload,
+} from '@/components/fireside/FiresideVisionWeaveBar';
 import { FiresideModeSwitch } from '@/components/fireside/FiresideModeSwitch';
 import {
   NarrativeScriptInput,
@@ -156,6 +165,11 @@ export interface SingleCardPromptCarouselProps {
   onDoneEditing?: () => void;
   onOpenBonusDrawer?: () => void;
   isVaultLoading?: boolean;
+  sceneVisionDeck?: FiresideSceneVisionDeck | null;
+  onPersistVisionSelection?: (
+    sceneId: string,
+    payload: PersistVisionSelectionPayload
+  ) => void | Promise<void>;
   className?: string;
 }
 
@@ -261,6 +275,8 @@ export function SingleCardPromptCarousel({
   onDoneEditing,
   onOpenBonusDrawer,
   isVaultLoading = false,
+  sceneVisionDeck,
+  onPersistVisionSelection,
   className = '',
 }: SingleCardPromptCarouselProps) {
   const sparkDeck = useMemo(() => {
@@ -765,11 +781,113 @@ export function SingleCardPromptCarousel({
     };
   }, [activeProductionStage, selectedActTab, currentSceneMemory]);
 
+  // MW-446: Bidirectional 5-Vision Weave State (0ms optimistic session override + Firestore Soundstage lockstep + offline localStorage fallback)
+  const [isWeavingVisions, setIsWeavingVisions] = useState<boolean>(false);
+  const [weavingElapsedSec, setWeavingElapsedSec] = useState<number>(0);
+  const [weaveError, setWeaveError] = useState<string | null>(null);
+  const [sessionVisionDeckByScene, setSessionVisionDeckByScene] = useState<
+    Record<string, FiresideSceneVisionDeck>
+  >({});
+
+  useEffect(() => {
+    setWeaveError(null);
+  }, [targetSceneId]);
+
+  useEffect(() => {
+    if (!isWeavingVisions) {
+      setWeavingElapsedSec(0);
+      return;
+    }
+    setWeavingElapsedSec(0);
+    const timer = setInterval(() => {
+      setWeavingElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isWeavingVisions]);
+
+  // Release optimistic session override once live Firestore sceneVisionDeck catches up with the exact same active script & vision
+  useEffect(() => {
+    const sessionDeck = sessionVisionDeckByScene[targetSceneId];
+    if (!sessionDeck || !sceneVisionDeck?.productionTakes?.length) return;
+    const remoteFirstScript = sceneVisionDeck.productionTakes[0]?.cleanScript || '';
+    const sessionFirstScript = sessionDeck.productionTakes[0]?.cleanScript || '';
+    if (
+      remoteFirstScript === sessionFirstScript &&
+      (sceneVisionDeck.activeVision || '') === (sessionDeck.activeVision || '')
+    ) {
+      setSessionVisionDeckByScene((prev) => {
+        const next = { ...prev };
+        delete next[targetSceneId];
+        return next;
+      });
+    }
+  }, [sceneVisionDeck, sessionVisionDeckByScene, targetSceneId]);
+
+  const effectiveVisionDeck = useMemo<FiresideSceneVisionDeck | null>(() => {
+    // 1. Active 0ms optimistic session state
+    const sessionDeck = sessionVisionDeckByScene[targetSceneId];
+    if (sessionDeck && sessionDeck.productionTakes?.length > 0) {
+      return sessionDeck;
+    }
+
+    // 2. Live Firestore snapshot from FiresideStudioClient (includes Desktop Soundstage weaves)
+    if (sceneVisionDeck && sceneVisionDeck.productionTakes?.length > 0) {
+      return sceneVisionDeck;
+    }
+
+    // 3. Direct prop memory fallback (e.g. pre-hydrated memory object or unit test fixture)
+    const memAny = currentSceneMemory as Record<string, any> | undefined;
+    const memTakes =
+      Array.isArray(memAny?.productionTakes) && memAny.productionTakes.length > 0
+        ? memAny.productionTakes
+        : Array.isArray(memAny?.reviewDrafts) && memAny.reviewDrafts.length > 0
+        ? memAny.reviewDrafts
+        : null;
+    if (memTakes) {
+      return {
+        productionTakes: memTakes,
+        aiTakes: memAny?.aiTakes,
+        preWeaveOriginalDraft: memAny?.preWeaveOriginalDraft,
+        originalHook: stripHtmlWrapper(currentSceneMemory?.originalHook),
+        activeVision: currentSceneMemory?.activeVision,
+        activeVisionLabel: currentSceneMemory?.activeVisionLabel,
+        structuredScript: memAny?.structuredScript || null,
+      };
+    }
+
+    // 4. Offline / guest localStorage cache fallback
+    if (typeof window !== 'undefined') {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        if (sp.get('clean_slate') !== 'true' && !sp.get('qa_seed')) {
+          const rawCached = localStorage.getItem(`mw_fireside_visions_${targetSceneId}`);
+          if (rawCached) {
+            const parsed = JSON.parse(rawCached) as FiresideSceneVisionDeck;
+            if (parsed && Array.isArray(parsed.productionTakes) && parsed.productionTakes.length > 0) {
+              return parsed;
+            }
+          }
+        }
+      } catch {}
+    }
+
+    return null;
+  }, [sessionVisionDeckByScene, targetSceneId, sceneVisionDeck, currentSceneMemory]);
+
   const activeWeaveLabel = useMemo(() => {
     const rawVision =
-      currentSceneMemory?.activeVisionLabel || currentSceneMemory?.activeVision || '';
+      effectiveVisionDeck?.activeVisionLabel ||
+      effectiveVisionDeck?.activeVision ||
+      currentSceneMemory?.activeVisionLabel ||
+      currentSceneMemory?.activeVision ||
+      '';
     return rawVision ? rawVision.toUpperCase().replace(/-/g, ' ') : 'THE MEMORY WEAVE';
-  }, [currentSceneMemory?.activeVisionLabel, currentSceneMemory?.activeVision]);
+  }, [
+    effectiveVisionDeck?.activeVisionLabel,
+    effectiveVisionDeck?.activeVision,
+    currentSceneMemory?.activeVisionLabel,
+    currentSceneMemory?.activeVision,
+  ]);
 
   const debouncedAutosaveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<'idle' | 'buffering' | 'saving' | 'saved'>('idle');
@@ -984,6 +1102,280 @@ export function SingleCardPromptCarousel({
       toast.info('Reverted to original script draft.');
     }
   };
+
+  // MW-446: Shared 0ms optimistic broadcaster + Cloud Soundstage persistence for 5-Vision swaps & ↺ Original
+  const commitVisionDeckSelection = useCallback(
+    (nextScript: string, nextDeck: FiresideSceneVisionDeck, isLocked: boolean) => {
+      const trimmed = nextScript.trim();
+      if (!trimmed) return;
+
+      // Rule 12: 0ms synchronous optimistic UI flip
+      setLocalProseOverride(trimmed);
+      setSessionVisionDeckByScene((prev) => ({
+        ...prev,
+        [targetSceneId]: nextDeck,
+      }));
+      if (isEditingScript) {
+        setDraftProse(trimmed);
+      }
+
+      if (typeof window !== 'undefined') {
+        try {
+          const sp = new URLSearchParams(window.location.search);
+          if (sp.get('clean_slate') !== 'true') {
+            localStorage.setItem(`mw_fireside_visions_${targetSceneId}`, JSON.stringify(nextDeck));
+            localStorage.setItem(`mw_draft_${targetSceneId}`, trimmed);
+            localStorage.setItem(`draft_hook_${targetSceneId}`, trimmed);
+            if (currentSceneMemory?.id) {
+              localStorage.setItem(`mw_draft_${currentSceneMemory.id}`, trimmed);
+              localStorage.setItem(`draft_hook_${currentSceneMemory.id}`, trimmed);
+            }
+          }
+        } catch {}
+
+        const syncMsg = {
+          sceneId: targetSceneId,
+          docId: currentSceneMemory?.id,
+          prose: trimmed,
+          activeVision: nextDeck.activeVision || '',
+          activeVisionLabel: nextDeck.activeVisionLabel || '',
+          sourceInstanceId: 'fireside_vision_weave',
+          timestamp: Date.now(),
+          isExplicitSave: true,
+        };
+        try {
+          if ('BroadcastChannel' in window) {
+            const ch = new BroadcastChannel('mw_script_sync');
+            ch.postMessage(syncMsg);
+            ch.close();
+          }
+        } catch {}
+        try {
+          window.dispatchEvent(new CustomEvent('mw:script-sync', { detail: syncMsg }));
+        } catch {}
+      }
+
+      const preWeaveOriginal =
+        nextDeck.preWeaveOriginalDraft ||
+        nextDeck.originalHook ||
+        trimmed;
+
+      const persistPayload: PersistVisionSelectionPayload = {
+        prose: trimmed,
+        originalHook: preWeaveOriginal,
+        preWeaveOriginalDraft: preWeaveOriginal,
+        activeVision: nextDeck.activeVision || '',
+        activeVisionLabel: nextDeck.activeVisionLabel || '',
+        structuredScript: nextDeck.structuredScript || null,
+        productionTakes: nextDeck.productionTakes,
+        aiTakes: nextDeck.aiTakes || {
+          poetic: '',
+          direct: '',
+          nostalgic: '',
+          master: '',
+        },
+        isProductionLocked: isLocked,
+      };
+
+      if (onPersistVisionSelection) {
+        void onPersistVisionSelection(targetSceneId, persistPayload);
+      } else {
+        void (onAutosaveProse ?? onSaveProse)?.(targetSceneId, trimmed);
+      }
+    },
+    [
+      targetSceneId,
+      isEditingScript,
+      currentSceneMemory?.id,
+      onPersistVisionSelection,
+      onAutosaveProse,
+      onSaveProse,
+    ]
+  );
+
+  const handleWeaveStoryInPlace = useCallback(async () => {
+    if (isLockedPreview) {
+      onOpenUpgradeSheet?.();
+      return;
+    }
+    if (isContinuityGateRequired && !isContinuityConfirmed) {
+      setPendingEditTargetTab('act2');
+      setEffectiveEditIntent(true);
+      return;
+    }
+    if (isWeavingVisions) return;
+
+    const currentText = activeProse.trim();
+    const cachedTakes = effectiveVisionDeck?.productionTakes || [];
+    const matchesCachedVision = cachedTakes.some(
+      (t) => t.cleanScript && t.cleanScript.trim() === currentText
+    );
+    const priorRevertibleOriginal = resolveRevertibleOriginalDraft(
+      effectiveVisionDeck,
+      stripHtmlWrapper(currentSceneMemory?.originalHook)
+    );
+
+    const sourceOriginal =
+      matchesCachedVision && priorRevertibleOriginal
+        ? priorRevertibleOriginal
+        : currentText;
+
+    if (!sourceOriginal || sourceOriginal.length < 10) {
+      toast.info('Write or dictate at least a short sentence in Act I first before weaving.');
+      return;
+    }
+
+    setIsWeavingVisions(true);
+    setWeaveError(null);
+
+    try {
+      const memAny = currentSceneMemory as Record<string, any> | undefined;
+      const yearStr =
+        activeCoordinateYear && activeCoordinateYear !== 'none'
+          ? String(activeCoordinateYear)
+          : 'Unknown';
+      const ageNum =
+        typeof activeCoordinateAge === 'number' && activeCoordinateAge > 0
+          ? activeCoordinateAge
+          : undefined;
+
+      const synthesisResult = await generateDraftOptions(
+        sourceOriginal,
+        memAny?.timeframeScope || 'moment',
+        memAny?.durationQuantity || 1,
+        memAny?.durationUnit || 'days',
+        ageNum,
+        yearStr
+      );
+
+      if (!synthesisResult?.visions || synthesisResult.visions.length === 0) {
+        throw new Error('The Weaver returned no visions.');
+      }
+
+      const { productionTakes, aiTakes, crownTake } = buildCompleteFiveVisions(
+        sourceOriginal,
+        synthesisResult
+      );
+
+      const nextDeck: FiresideSceneVisionDeck = {
+        productionTakes,
+        aiTakes,
+        preWeaveOriginalDraft: sourceOriginal,
+        originalHook: sourceOriginal,
+        activeVision: 'master',
+        activeVisionLabel: crownTake.visionType || 'The Memory Weave',
+        structuredScript: crownTake,
+      };
+
+      commitVisionDeckSelection(crownTake.cleanScript, nextDeck, true);
+      toast.success('The Memory Weave Applied', {
+        description: '5 Soundstage visions ready — tap any pill or Original to switch in-place.',
+      });
+    } catch (err) {
+      console.error('[SingleCardPromptCarousel] handleWeaveStoryInPlace error:', err);
+      setWeaveError(
+        'AI Weaver is temporarily busy. Your original script was kept safely — tap Weave Story to retry.'
+      );
+      toast.error('AI Weaver temporarily unavailable. Your original script is safe.');
+    } finally {
+      setIsWeavingVisions(false);
+    }
+  }, [
+    isLockedPreview,
+    onOpenUpgradeSheet,
+    isContinuityGateRequired,
+    isContinuityConfirmed,
+    setEffectiveEditIntent,
+    isWeavingVisions,
+    activeProse,
+    effectiveVisionDeck,
+    currentSceneMemory,
+    activeCoordinateYear,
+    activeCoordinateAge,
+    commitVisionDeckSelection,
+  ]);
+
+  const handleSelectVisionPill = useCallback(
+    (key: SoundstageVisionKey, take: FiresideVisionTake) => {
+      if (isLockedPreview) {
+        onOpenUpgradeSheet?.();
+        return;
+      }
+      if (isContinuityGateRequired && !isContinuityConfirmed) {
+        setPendingEditTargetTab('act2');
+        setEffectiveEditIntent(true);
+        return;
+      }
+      if (!effectiveVisionDeck || !take.cleanScript) return;
+
+      const preservedOriginal =
+        resolveRevertibleOriginalDraft(
+          effectiveVisionDeck,
+          stripHtmlWrapper(currentSceneMemory?.originalHook)
+        ) || activeProse.trim();
+
+      const nextDeck: FiresideSceneVisionDeck = {
+        ...effectiveVisionDeck,
+        preWeaveOriginalDraft: preservedOriginal,
+        originalHook: preservedOriginal,
+        activeVision: key,
+        activeVisionLabel: take.visionType,
+        structuredScript: take,
+      };
+
+      commitVisionDeckSelection(take.cleanScript, nextDeck, true);
+    },
+    [
+      isLockedPreview,
+      onOpenUpgradeSheet,
+      isContinuityGateRequired,
+      isContinuityConfirmed,
+      setEffectiveEditIntent,
+      effectiveVisionDeck,
+      currentSceneMemory?.originalHook,
+      activeProse,
+      commitVisionDeckSelection,
+    ]
+  );
+
+  const handleRevertToOriginalVision = useCallback(() => {
+    if (isLockedPreview) {
+      onOpenUpgradeSheet?.();
+      return;
+    }
+    if (isContinuityGateRequired && !isContinuityConfirmed) {
+      setPendingEditTargetTab('act2');
+      setEffectiveEditIntent(true);
+      return;
+    }
+    if (!effectiveVisionDeck) return;
+
+    const rawOriginal = resolveRevertibleOriginalDraft(
+      effectiveVisionDeck,
+      stripHtmlWrapper(currentSceneMemory?.originalHook)
+    );
+    if (!rawOriginal) return;
+
+    const nextDeck: FiresideSceneVisionDeck = {
+      ...effectiveVisionDeck,
+      preWeaveOriginalDraft: rawOriginal,
+      originalHook: rawOriginal,
+      activeVision: '',
+      activeVisionLabel: '',
+      structuredScript: null,
+    };
+
+    commitVisionDeckSelection(rawOriginal, nextDeck, false);
+  }, [
+    isLockedPreview,
+    onOpenUpgradeSheet,
+    isContinuityGateRequired,
+    isContinuityConfirmed,
+    setEffectiveEditIntent,
+    effectiveVisionDeck,
+    currentSceneMemory?.originalHook,
+    commitVisionDeckSelection,
+  ]);
 
   // UNIFIED SENSORY ANCHOR PIPELINE (Identical to MemoryForm.tsx — MW-88-T8 & MW-88-T9 & UX-MW-131 Live Cue Detection):
   const sensoryEvaluationText = isEditingScript ? draftProse : activeProse;
@@ -2424,15 +2816,16 @@ export function SingleCardPromptCarousel({
               <>
               {/* Mobile-Lite In-Place Stage Contextual Banner (Act II Weave / Act III Record / Act IV Screening — MW-88-T9) */}
               {selectedActTab === 'act2' && (
-                <div
-                  data-testid="fireside-weave-helper-cue"
-                  className="mb-3 px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 font-sans flex items-center justify-between gap-2"
-                >
-                  <span>Tap a sensory pill to highlight anchor cues in your script.</span>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-amber-300 shrink-0">
-                    Act II: Weave
-                  </span>
-                </div>
+                <FiresideVisionWeaveBar
+                  activeProse={activeProse}
+                  visionDeck={effectiveVisionDeck}
+                  isWeaving={isWeavingVisions}
+                  weavingElapsedSec={weavingElapsedSec}
+                  weaveError={weaveError}
+                  onWeaveStory={handleWeaveStoryInPlace}
+                  onSelectVision={handleSelectVisionPill}
+                  onRevertOriginal={handleRevertToOriginalVision}
+                />
               )}
 
 

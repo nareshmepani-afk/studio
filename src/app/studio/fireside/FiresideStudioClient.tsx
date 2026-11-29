@@ -81,6 +81,29 @@ import {
   readPrompterSlateFromStorage,
   writePrompterSlateToStorage,
 } from '@/hooks/studio/useMemorySlateMetadata';
+import { db } from '@/lib/firebase';
+import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import type {
+  FiresideSceneVisionDeck,
+  PersistVisionSelectionPayload,
+} from '@/components/fireside/FiresideVisionWeaveBar';
+
+function sanitiseFirestoreObject<T>(val: T): T {
+  if (val === null || val === undefined) return val;
+  if (Array.isArray(val)) {
+    return val.map((item) => sanitiseFirestoreObject(item)) as unknown as T;
+  }
+  if (typeof val === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = sanitiseFirestoreObject(v);
+      }
+    }
+    return out as T;
+  }
+  return val;
+}
 
 function resolveInitialSpark(targetParam?: string): FiresidePromptSpark {
   if (targetParam) {
@@ -861,6 +884,127 @@ export default function FiresideStudioClient() {
       showTransientNotification('Script saved and synchronised with Desktop Studio.', 2500);
     },
     [updateSceneProse, logEvent, showTransientNotification]
+  );
+
+  // MW-446: Live bidirectional 5-Vision Soundstage snapshot + persistence bridge (keeps useCurriculumVault.ts 0-lines untouched)
+  const [remoteVisionDeck, setRemoteVisionDeck] = useState<FiresideSceneVisionDeck | null>(null);
+  const activeVisionDocId = useMemo(
+    () => (effectiveSceneId ? resolveDocIdForScene(effectiveSceneId) : ''),
+    [effectiveSceneId, resolveDocIdForScene]
+  );
+
+  useEffect(() => {
+    if (
+      isCleanSlateParam ||
+      !db ||
+      !user?.uid ||
+      user.uid.startsWith('guest') ||
+      !activeVisionDocId ||
+      typeof onSnapshot !== 'function' ||
+      typeof doc !== 'function'
+    ) {
+      setRemoteVisionDeck(null);
+      return;
+    }
+
+    let unsub: (() => void) | undefined;
+    try {
+      const memDocRef = doc(db, 'users', user.uid, 'memories', activeVisionDocId);
+      if (!memDocRef) {
+        setRemoteVisionDeck(null);
+        return;
+      }
+      unsub = onSnapshot(
+        memDocRef,
+        (snap) => {
+          if (!snap || typeof snap.exists !== 'function' || !snap.exists()) {
+            setRemoteVisionDeck(null);
+            return;
+          }
+          const data = (snap.data() || {}) as Record<string, any>;
+          const takes =
+            Array.isArray(data.productionTakes) && data.productionTakes.length > 0
+              ? data.productionTakes
+              : Array.isArray(data.reviewDrafts) && data.reviewDrafts.length > 0
+              ? data.reviewDrafts
+              : [];
+          setRemoteVisionDeck({
+            productionTakes: takes,
+            aiTakes: data.aiTakes,
+            preWeaveOriginalDraft:
+              typeof data.preWeaveOriginalDraft === 'string'
+                ? data.preWeaveOriginalDraft
+                : undefined,
+            originalHook: typeof data.originalHook === 'string' ? data.originalHook : undefined,
+            activeVision: typeof data.activeVision === 'string' ? data.activeVision : undefined,
+            activeVisionLabel:
+              typeof data.activeVisionLabel === 'string' ? data.activeVisionLabel : undefined,
+            structuredScript: data.structuredScript || null,
+          });
+        },
+        (err) => {
+          console.warn('[FiresideStudioClient] Vision deck listener warning:', err);
+        }
+      );
+    } catch {
+      setRemoteVisionDeck(null);
+    }
+
+    return () => {
+      if (typeof unsub === 'function') {
+        unsub();
+      }
+    };
+  }, [isCleanSlateParam, user?.uid, activeVisionDocId]);
+
+  const handlePersistVisionSelection = useCallback(
+    async (targetSceneId: string, payload: PersistVisionSelectionPayload) => {
+      const access = getSceneAccess(targetSceneId);
+      if (access && !access.canWrite) {
+        setIsUpgradeSheetOpen(true);
+        return;
+      }
+
+      await updateSceneProse(targetSceneId, payload.prose);
+
+      logEvent('FIRESIDE_VISION_WEAVE_SELECTED' as any, {
+        sceneId: targetSceneId,
+        activeVision: payload.activeVision || 'raw_original',
+        activeVisionLabel: payload.activeVisionLabel || 'Original Draft',
+        visionsCount: payload.productionTakes.length,
+      });
+
+      if (db && user?.uid && !user.uid.startsWith('guest') && typeof setDoc === 'function') {
+        try {
+          const targetDocId = resolveDocIdForScene(targetSceneId);
+          const memRef = doc(db, 'users', user.uid, 'memories', targetDocId);
+          if (memRef) {
+            const currentStage = getSceneMemory(targetSceneId)?.productionStage || 1;
+            const cloudPayload = sanitiseFirestoreObject({
+              prose: payload.prose,
+              description: payload.prose,
+              originalHook: payload.originalHook,
+              preWeaveOriginalDraft: payload.preWeaveOriginalDraft,
+              activeVision: payload.activeVision,
+              activeVisionLabel: payload.activeVisionLabel,
+              structuredScript: payload.structuredScript,
+              productionTakes: payload.productionTakes,
+              reviewDrafts: [],
+              aiTakes: payload.aiTakes,
+              isReviewing: false,
+              isProductionLocked: payload.isProductionLocked,
+              productionStage: Math.max(currentStage, 2),
+              lastEditedSurface: 'fireside_mobile',
+              lastModified: new Date().toISOString(),
+            });
+            await setDoc(memRef, cloudPayload, { merge: true });
+          }
+        } catch (err) {
+          console.error('[FiresideStudioClient] Failed to sync 5-Vision deck to Firestore:', err);
+        }
+      }
+    },
+    [getSceneAccess, updateSceneProse, logEvent, user?.uid, resolveDocIdForScene, getSceneMemory]
   );
 
   const handleSaveCoordinates = useCallback(
@@ -2004,6 +2148,8 @@ export default function FiresideStudioClient() {
                 resolveSceneAuthority={resolveSceneAuthority}
                 activeSceneMemory={activeSceneMemory}
                 getSceneMemory={(sceneId?: string) => sceneId ? getSceneMemoryWithDefaults(sceneId) : undefined}
+                sceneVisionDeck={remoteVisionDeck}
+                onPersistVisionSelection={handlePersistVisionSelection}
                 onSaveProse={handleSaveProse}
                 onAutosaveProse={handleAutosaveProse}
                 onSaveCoordinates={handleSaveCoordinates}
