@@ -39,7 +39,8 @@ describe('Fireside Hotspots & Telemetry Regression Shield (Ticket #261)', () => 
       const desktopNav = document.querySelector('[data-hotspot-id="HS_FIRESIDE_HEADER_NAV_DESKTOP_BTN"]') ||
                          document.querySelector('[data-hotspot-id="HS_FIRESIDE_NAV_DESKTOP_BTN"]');
       expect(desktopNav).toBeTruthy();
-      expect(desktopNav?.getAttribute('href')).toBe('/studio');
+      expect(desktopNav?.tagName).toBe('BUTTON');
+      expect(desktopNav?.getAttribute('href')).toBeNull();
 
       const signOutBtn = document.querySelector('[data-hotspot-id="HS_FIRESIDE_HEADER_SIGNOUT_BTN"]') ||
                          document.querySelector('[data-hotspot-id="HS_FIRESIDE_SIGNOUT_BTN"]');

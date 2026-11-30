@@ -19,6 +19,7 @@ import {
   ExternalLink,
   MapPin,
   Mic,
+  Clock,
 } from 'lucide-react';
 import { useState, useRef, useEffect } from 'react';
 import {
@@ -63,6 +64,8 @@ export type PromptCardProps = {
   dateline?: string | null;
   originBadgeLabel?: string | null;
   activeVisionLabel?: string | null;
+  lastEditedLabel?: string | null;
+  isCurrentlyWorking?: boolean;
   onPlayReel?: () => void;
 };
 
@@ -161,6 +164,8 @@ export function PromptCard(props: PromptCardProps) {
     durationSeconds,
     dateline,
     originBadgeLabel,
+    lastEditedLabel,
+    isCurrentlyWorking,
     onPlayReel,
   } = props;
 
@@ -404,6 +409,30 @@ export function PromptCard(props: PromptCardProps) {
             <p className="text-xs text-primary/80 font-medium italic -mt-0.5 mb-2">
               {promptSubtitle}
             </p>
+          )}
+          {(lastEditedLabel || isCurrentlyWorking) && (
+            <div
+              data-testid={`prompt-card-edited-meta-${promptId}`}
+              className="mt-1 flex items-center gap-2 flex-wrap text-[11px] font-mono text-stone-400"
+            >
+              {isCurrentlyWorking && (
+                <span
+                  data-testid={`prompt-card-working-badge-${promptId}`}
+                  className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/45 text-[10px] font-bold uppercase tracking-wider text-amber-300"
+                >
+                  ✍️ Working On
+                </span>
+              )}
+              {lastEditedLabel && (
+                <span
+                  data-testid={`prompt-card-edited-label-${promptId}`}
+                  className="inline-flex items-center gap-1 text-stone-300/85"
+                >
+                  <Clock className="w-3 h-3 text-amber-400/80 shrink-0" />
+                  <span>{lastEditedLabel}</span>
+                </span>
+              )}
+            </div>
           )}
         </header>
 

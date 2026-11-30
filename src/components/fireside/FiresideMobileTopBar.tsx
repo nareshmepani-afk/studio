@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
 import {
   ArrowLeft,
   ChevronDown,
@@ -24,6 +23,8 @@ export interface FiresideMobileTopBarProps {
   isSaving?: boolean;
   isSynced?: boolean;
   isOffline?: boolean;
+  backLabel?: string;
+  onBack?: () => void;
   onOpenChapterSheet: () => void;
   onOpenLangSheet: () => void;
   onOpenMenuSheet: () => void;
@@ -51,6 +52,8 @@ export const FiresideMobileTopBar: React.FC<FiresideMobileTopBarProps> = ({
   isSaving = false,
   isSynced = false,
   isOffline = false,
+  backLabel = 'Step back within Fireside or open Chapters & Story Scenes',
+  onBack,
   onOpenChapterSheet,
   onOpenLangSheet,
   onOpenMenuSheet,
@@ -60,16 +63,17 @@ export const FiresideMobileTopBar: React.FC<FiresideMobileTopBarProps> = ({
       data-testid="HS_FIRESIDE_MOBILE_TOP_BAR"
       className="md:hidden sticky top-0 z-40 w-full h-[52px] px-2.5 bg-stone-950/95 backdrop-blur-lg border-b border-stone-800/80 flex items-center justify-between gap-1.5"
     >
-      {/* 1. Back to Studio Board */}
-      <Link
-        href="/studio"
+      {/* 1. Workspace-Isolated Fireside Back Button (MW-447: steps back within Fireside; never ejects to /studio) */}
+      <button
+        type="button"
         data-testid="HS_FIRESIDE_MOBILE_BACK_BTN"
-        aria-label="Return to Production Board"
-        title="Return to Production Board"
-        className="min-h-[40px] min-w-[40px] rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-amber-300 flex items-center justify-center shrink-0 transition-colors"
+        onClick={() => (onBack ? onBack() : onOpenChapterSheet())}
+        aria-label={backLabel}
+        title={backLabel}
+        className="min-h-[40px] min-w-[40px] rounded-xl bg-stone-900/90 hover:bg-stone-800 border border-stone-800 text-amber-300 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4" />
-      </Link>
+      </button>
 
       {/* 2. Chapter & Scene Bottom-Sheet Trigger */}
       <button

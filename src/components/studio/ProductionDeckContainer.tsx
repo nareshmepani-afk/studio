@@ -757,12 +757,10 @@ export function ProductionDeckContainer({ promptId, isModal = false }: Productio
   }, [user, selectedProductionData?.id, selectedProductionData?.status, selectedProductionData?.videoUrl, selectedProductionData?.isProductionLocked, selectedProductionData?.productionStage]);
 
 
+  // MW-447 (#4): Soundstage top-left back arrow & close actions always stay inside the Soundstage
+  // workspace by deterministically routing to /studio (never router.back() into /studio/fireside).
   const handleClose = () => {
-    if (isModal) {
-      router.back();
-    } else {
-      router.push('/studio');
-    }
+    router.push('/studio');
   };
 
   const handleExitTrigger = async () => {
@@ -777,6 +775,10 @@ export function ProductionDeckContainer({ promptId, isModal = false }: Productio
     const next = layoutMode === 'takeover' ? 'drawer' : 'takeover';
     setLayoutMode(next);
   };
+
+  if (isModal && !isProductionRoute) {
+    return null;
+  }
 
   if (showMobileGuard) {
     return (

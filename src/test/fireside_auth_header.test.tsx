@@ -20,13 +20,17 @@ describe('MW-249: FiresideAuthHeader & Desktop Soundstage Ingress Suite', () => 
     mockLogout.mockClear();
   });
 
-  it('renders high-visibility Desktop Soundstage (Acts I–IV) ingress link', () => {
-    render(<FiresideAuthHeader />);
+  it('renders workspace-isolated Fireside back button that invokes onBack instead of linking out to /studio', () => {
+    const onBackSpy = vi.fn();
+    render(<FiresideAuthHeader onBack={onBackSpy} />);
 
-    const desktopLink = screen.getByRole('link', { name: /return to production board/i });
-    expect(desktopLink).toBeInTheDocument();
-    expect(desktopLink).toHaveAttribute('href', '/studio');
-    expect(desktopLink).toHaveTextContent(/Production Board/i);
+    const backBtn = screen.getByTestId('HS_FIRESIDE_HEADER_NAV_DESKTOP_BTN');
+    expect(backBtn).toBeInTheDocument();
+    expect(backBtn.tagName).toBe('BUTTON');
+    expect(backBtn).not.toHaveAttribute('href');
+    expect(backBtn).toHaveTextContent(/Chapters/i);
+    fireEvent.click(backBtn);
+    expect(onBackSpy).toHaveBeenCalledTimes(1);
   });
 
   it('renders unambiguous "Dev Staging" environment badge on staging project (memory-weaver-dev)', () => {

@@ -108,6 +108,11 @@ import {
 } from '@/hooks/studio/useMemorySlateMetadata';
 import { FiresideCoordinatesSheet } from '@/components/fireside/FiresideMobileSheets';
 import type { SceneAccessEvaluation } from '@/lib/curriculum/entitlements';
+import {
+  formatMemoryUkEditedLabel,
+  formatUkEditedTimestamp,
+  writeLastVisitedSceneAct,
+} from '@/utils/sceneActivityFormatter';
 
 export interface SingleCardPromptCarouselProps {
   prompts?: FiresidePromptSpark[];
@@ -170,6 +175,8 @@ export interface SingleCardPromptCarouselProps {
     sceneId: string,
     payload: PersistVisionSelectionPayload
   ) => void | Promise<void>;
+  rawSceneMemory?: Partial<UnifiedCurriculumMemory> | null;
+  onInlineEditStateChange?: (editing: boolean) => void;
   className?: string;
 }
 
@@ -277,6 +284,8 @@ export function SingleCardPromptCarousel({
   isVaultLoading = false,
   sceneVisionDeck,
   onPersistVisionSelection,
+  rawSceneMemory,
+  onInlineEditStateChange,
   className = '',
 }: SingleCardPromptCarouselProps) {
   const sparkDeck = useMemo(() => {
@@ -332,6 +341,10 @@ export function SingleCardPromptCarousel({
   const [pendingEditTargetTab, setPendingEditTargetTab] = useState<'act1' | 'act2' | 'act3' | 'act5' | null>(null);
   const [pendingCoordsSheetAfterConfirm, setPendingCoordsSheetAfterConfirm] = useState<boolean>(false);
   const [showShowcasePremierePanel, setShowShowcasePremierePanel] = useState<boolean>(false);
+  const [showAct2SoftChoicePrompt, setShowAct2SoftChoicePrompt] = useState<boolean>(false);
+  const [rawDraftAct3ConfirmedByScene, setRawDraftAct3ConfirmedByScene] = useState<
+    Record<string, boolean>
+  >({});
   const [showFiresideSpokenSlate, setShowFiresideSpokenSlate] = useState<boolean>(() => {
     const cached = readPrompterSlateFromStorage(null);
     return cached ? cached.showSpokenSlate : true;
@@ -395,7 +408,23 @@ export function SingleCardPromptCarousel({
     setPendingEditTargetTab(null);
     setPendingCoordsSheetAfterConfirm(false);
     setShowShowcasePremierePanel(false);
+    setShowAct2SoftChoicePrompt(false);
   }, [currentSpark.id]);
+
+  useEffect(() => {
+    onInlineEditStateChange?.(isEditingScript);
+  }, [isEditingScript, onInlineEditStateChange]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleExitInlineEdit = () => {
+      setIsEditingScript(false);
+    };
+    window.addEventListener('mw:fireside-exit-inline-edit', handleExitInlineEdit);
+    return () => {
+      window.removeEventListener('mw:fireside-exit-inline-edit', handleExitInlineEdit);
+    };
+  }, []);
 
   // Cleanly release local optimistic override once server prose catches up
   useEffect(() => {
@@ -615,6 +644,7 @@ export function SingleCardPromptCarousel({
   const applyActTabSelection = useCallback(
     (tab: 'act1' | 'act2' | 'act3' | 'act4' | 'act5') => {
       setSelectedActTab(tab);
+      setShowAct2SoftChoicePrompt(false);
       const stageMap: Record<'act1' | 'act2' | 'act3' | 'act4' | 'act5', 1 | 2 | 3 | 4 | 5> = {
         act1: 1,
         act2: 2,
@@ -622,6 +652,7 @@ export function SingleCardPromptCarousel({
         act4: 4,
         act5: 5,
       };
+      writeLastVisitedSceneAct(targetSceneId, stageMap[tab]);
       onSelectActStage?.(stageMap[tab]);
       if (typeof window !== 'undefined') {
         window.dispatchEvent(
@@ -631,7 +662,7 @@ export function SingleCardPromptCarousel({
         );
       }
     },
-    [onSelectActStage]
+    [onSelectActStage, targetSceneId]
   );
 
   const handleSelectActTab = useCallback(
@@ -2218,7 +2249,24 @@ export function SingleCardPromptCarousel({
                   <button
                     type="button"
                     data-testid="HS_FIRESIDE_ACT_TAB_3"
-                    onClick={() => handleSelectActTab('act3')}
+                    onClick={() => {
+                      const isUnwovenScene =
+                        !Boolean(effectiveVisionDeck?.productionTakes?.length) &&
+                        !Boolean(currentSceneMemory?.activeVision?.trim()) &&
+                        !hasSceneCompletedReel &&
+                        activeProductionStage < 2 &&
+                        !rawDraftAct3ConfirmedByScene[targetSceneId];
+                      if (
+                        fireside2MobileMode &&
+                        !isShowcaseMode &&
+                        selectedActTab === 'act1' &&
+                        isUnwovenScene
+                      ) {
+                        setShowAct2SoftChoicePrompt(true);
+                        return;
+                      }
+                      handleSelectActTab('act3');
+                    }}
                     aria-pressed={selectedActTab === 'act3'}
                     aria-label="Act III: Record — Capture your spoken voice or selfie video performance in-place."
                     title="Act III: Record — Capture your spoken voice or selfie video performance in-place."
@@ -2357,6 +2405,53 @@ export function SingleCardPromptCarousel({
                 )}
               </div>
 
+              {/* MW-447 (#5): Soft Choice Gate when tapping Act III directly from Act I before weaving */}
+              {showAct2SoftChoicePrompt && (
+                <div
+                  data-testid="HS_FIRESIDE_ACT2_SOFT_CHOICE_BANNER"
+                  className="mb-3.5 p-4 rounded-2xl bg-gradient-to-b from-amber-500/15 via-stone-950/95 to-stone-950 border border-amber-400/55 space-y-3 shadow-xl"
+                >
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>Weave Your Script in Act II First?</span>
+                    </p>
+                    <p className="text-xs text-stone-200 leading-relaxed">
+                      Act II crafts 5 Soundstage visions with 1-tap Original revert and highlights spoken cadence cues before you step onto the Recording Floor.
+                    </p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="HS_FIRESIDE_SOFT_GATE_GO_ACT2_BTN"
+                      onClick={() => {
+                        setShowAct2SoftChoicePrompt(false);
+                        handleSelectActTab('act2');
+                      }}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-mono font-black text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-md transition-all"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-stone-950 shrink-0" />
+                      <span>Weave in Act II First (Recommended)</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="HS_FIRESIDE_SOFT_GATE_PROCEED_RAW_BTN"
+                      onClick={() => {
+                        setRawDraftAct3ConfirmedByScene((prev) => ({
+                          ...prev,
+                          [targetSceneId]: true,
+                        }));
+                        setShowAct2SoftChoicePrompt(false);
+                        handleSelectActTab('act3');
+                      }}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 font-mono font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <span>Proceed with Raw Draft →</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Sandbox Free Forever Locked Chapter Preview Banner (Part II–VI Parity with StudioDashboard.tsx:374) */}
               {isLockedPreview && (
                 <div
@@ -2391,6 +2486,29 @@ export function SingleCardPromptCarousel({
                 >
                   <span className="break-words whitespace-normal">{primaryCardTitle}</span>
                 </h3>
+                {(() => {
+                  const rawSourceMem = (rawSceneMemory ?? currentSceneMemory) as Record<string, any> | undefined;
+                  const computedLabel =
+                    localProseOverride !== null
+                      ? formatUkEditedTimestamp(Date.now())
+                      : formatMemoryUkEditedLabel(rawSourceMem);
+                  if (!computedLabel) return null;
+                  const statusPrefix = isPublishedInCinema
+                    ? '✓ Premiered'
+                    : hasSceneCompletedReel
+                    ? '🎬 Recorded'
+                    : '✍️ Working on script';
+                  return (
+                    <p
+                      data-testid="carousel-card-edited-timestamp"
+                      className="mt-0.5 text-[11px] font-mono text-stone-400 flex items-center gap-1.5 flex-wrap"
+                    >
+                      <span className="text-amber-300/90">{statusPrefix}</span>
+                      <span>·</span>
+                      <span>{computedLabel}</span>
+                    </p>
+                  );
+                })()}
                 {/* Synchronised Memory Coordinates Strip (Compact 1-tap bottom-sheet chip on < md mobile in Fireside 2.0; full bar on md+) */}
                 {fireside2MobileMode && (
                   <div className={`${isShowcaseMode ? 'hidden' : 'md:hidden'} mt-2 flex flex-wrap items-center gap-1.5`}>

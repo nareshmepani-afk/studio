@@ -1247,8 +1247,13 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
         }
         if (isDemoMode) {
             router.push('/studio');
+            return;
         }
-        onClose?.();
+        if (onClose) {
+            onClose();
+        } else {
+            router.push('/studio');
+        }
     }, [onClose, setIsReviewing, setIsGeneratingDrafts, setSynthesisError, setReviewDrafts, isDemoMode, router]);
 
     useImperativeHandle(ref, () => ({

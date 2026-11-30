@@ -32,6 +32,11 @@ import { isSceneCompleted } from '@/hooks/useCurriculumVault';
 import { OpticsPrivacyShield } from '@/components/studio/OpticsPrivacyShield';
 import { ReportIssueTrigger } from '@/components/feedback/ReportIssueTrigger';
 import { MemoryCoordinatesBar } from '@/components/studio/MemoryCoordinatesBar';
+import { StudioSurfaceSwitcher } from '@/components/studio/StudioSurfaceSwitcher';
+import {
+  formatMemoryUkEditedLabel,
+  type CurrentlyWorkingSceneInfo,
+} from '@/utils/sceneActivityFormatter';
 
 export const FIRESIDE_WELCOME_DISMISSED_KEY = 'mw_fireside_welcome_dismissed';
 
@@ -45,6 +50,9 @@ export interface FiresideChapterSheetProps {
   wovenPercent: number;
   premieredCount: number;
   getSceneMemory: (sceneId: string) => UnifiedCurriculumMemory | undefined;
+  rawScenesMap?: Record<string, Partial<UnifiedCurriculumMemory> | undefined>;
+  currentlyWorkingScene?: CurrentlyWorkingSceneInfo | null;
+  onResumeWorkingScene?: (sceneId: string, resumeAct: 1 | 2 | 3 | 4 | 5) => void;
   getSceneAccess: (sceneId: string) => SceneAccessEvaluation;
   onSelectScene: (sceneId: string) => void;
   onOpenUpgradeSheet: () => void;
@@ -59,6 +67,9 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
   wovenPercent,
   premieredCount,
   getSceneMemory,
+  rawScenesMap,
+  currentlyWorkingScene,
+  onResumeWorkingScene,
   getSceneAccess,
   onSelectScene,
   onOpenUpgradeSheet,
@@ -94,6 +105,50 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
+          {/* MW-447 (#1 & #2): Pinned "✍️ Currently Working On" Resume Hero Card */}
+          {currentlyWorkingScene && (
+            <button
+              type="button"
+              data-testid="HS_FIRESIDE_CURRENTLY_WORKING_CARD"
+              onClick={() => {
+                if (onResumeWorkingScene) {
+                  onResumeWorkingScene(
+                    currentlyWorkingScene.sceneId,
+                    currentlyWorkingScene.resumeAct
+                  );
+                } else {
+                  onSelectScene(currentlyWorkingScene.sceneId);
+                }
+                onOpenChange(false);
+              }}
+              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-stone-900/95 to-stone-900/90 border border-amber-400/60 hover:border-amber-300 text-left flex items-center justify-between gap-3 shadow-lg shadow-amber-500/10 cursor-pointer transition-all active:scale-98"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-200">
+                    ✍️ Currently Working On
+                  </span>
+                  <span className="text-[10px] font-mono font-semibold text-sky-300">
+                    {currentlyWorkingScene.resumeActLabel}
+                  </span>
+                </div>
+                <p className="text-sm font-serif font-semibold text-white truncate">
+                  {currentlyWorkingScene.sceneTitle}
+                </p>
+                <p
+                  data-testid="HS_FIRESIDE_CURRENTLY_WORKING_TIMESTAMP"
+                  className="text-[11px] font-mono text-stone-300 truncate"
+                >
+                  {currentlyWorkingScene.partRoman} · Scene {currentlyWorkingScene.sceneNumber} ·{' '}
+                  <span className="text-amber-200">{currentlyWorkingScene.editedLabel}</span>
+                </p>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-mono font-black text-xs shrink-0 shadow-sm">
+                {currentlyWorkingScene.sceneId === activeSceneId ? 'Active ✓' : 'Resume →'}
+              </span>
+            </button>
+          )}
+
           {memoirParts.map((part) => {
             const firstSceneAccess = part.scenes[0]
               ? getSceneAccess(part.scenes[0].id)
@@ -141,6 +196,16 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
                 <div className="space-y-1.5">
                   {part.scenes.map((scene) => {
                     const mem = getSceneMemory(scene.id);
+                    const rawMem = rawScenesMap
+                      ? rawScenesMap[scene.id] ?? (scene.promptId ? rawScenesMap[scene.promptId] : undefined)
+                      : mem;
+                    const editedLabel = formatMemoryUkEditedLabel(rawMem as Record<string, any> | undefined);
+                    const isWorkingTarget =
+                      Boolean(
+                        currentlyWorkingScene &&
+                          currentlyWorkingScene.sceneId === scene.id &&
+                          currentlyWorkingScene.isUnfinished
+                      );
                     const access = getSceneAccess(scene.id);
                     const isSelected = scene.id === activeSceneId;
                     const isPublished = mem?.status === 'published';
@@ -164,8 +229,11 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
                         }`}
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 text-[10px] font-mono text-stone-400">
+                          <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono text-stone-400">
                             <span>Scene {scene.sceneNumber}</span>
+                            {isWorkingTarget && (
+                              <span className="text-amber-300 font-bold">• WORKING ON</span>
+                            )}
                             {isPublished && (
                               <span className="text-emerald-300 font-bold">• IN CINEMA</span>
                             )}
@@ -174,6 +242,14 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
                             )}
                             {access.isGrandfathered && (
                               <span className="text-sky-300 font-bold">• SAVED</span>
+                            )}
+                            {editedLabel && (
+                              <span
+                                data-testid={`HS_FIRESIDE_SCENE_EDITED_${scene.id}`}
+                                className="text-stone-400"
+                              >
+                                • {editedLabel}
+                              </span>
                             )}
                           </div>
                           <p className="text-sm font-medium text-stone-100 truncate">
@@ -293,6 +369,9 @@ export interface FiresideStudioMenuSheetProps {
   tierLabel: string;
   showStagingBadge: boolean;
   commitSha?: string;
+  currentSceneId?: string;
+  activeActStage?: 1 | 2 | 3 | 4;
+  isRecording?: boolean;
   onLaunchSoundcheck: () => void;
   onSignOut: () => void;
 }
@@ -305,6 +384,9 @@ export const FiresideStudioMenuSheet: React.FC<FiresideStudioMenuSheetProps> = (
   tierLabel,
   showStagingBadge,
   commitSha,
+  currentSceneId,
+  activeActStage = 1,
+  isRecording = false,
   onLaunchSoundcheck,
   onSignOut,
 }) => {
@@ -388,17 +470,18 @@ export const FiresideStudioMenuSheet: React.FC<FiresideStudioMenuSheetProps> = (
             <span className="text-xs font-mono text-emerald-300">Start →</span>
           </button>
 
-          <Link
-            href="/studio"
-            onClick={() => onOpenChange(false)}
-            className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-stone-900 hover:bg-stone-800 border border-stone-800 text-stone-200 text-sm font-medium flex items-center justify-between"
-          >
-            <span className="flex items-center gap-2.5">
+          <div className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-stone-900 border border-stone-800 flex items-center justify-between gap-3 flex-wrap">
+            <span className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-stone-400">
               <Monitor className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Return to Production Board (/studio)</span>
+              <span>Workspace</span>
             </span>
-            <span className="text-xs font-mono text-stone-400">↗</span>
-          </Link>
+            <StudioSurfaceSwitcher
+              currentSurface="fireside"
+              currentSceneId={currentSceneId || 'part-1-scene-1'}
+              actStage={activeActStage}
+              isRecording={isRecording}
+            />
+          </div>
         </div>
 
         {/* Privacy Shield & Issue Trigger */}

@@ -40,6 +40,8 @@ export interface FiresideAuthHeaderProps {
   activeSceneTitle?: string;
   activeStage?: number;
   activeSceneMemory?: Partial<UnifiedCurriculumMemory> | null;
+  backLabel?: string;
+  onBack?: () => void;
 }
 
 export function resolveHeaderActBadge(
@@ -95,6 +97,8 @@ export function FiresideAuthHeader({
   activePartTitle,
   activeStage,
   activeSceneMemory,
+  backLabel,
+  onBack,
 }: FiresideAuthHeaderProps) {
   const { user, logout } = useAuth();
   const isAuthenticated = !!(user && !user.isAnonymous);
@@ -128,20 +132,25 @@ export function FiresideAuthHeader({
       <div className="max-w-5xl mx-auto flex flex-col items-center justify-between gap-1.5 sm:gap-2">
         {/* Row 1: Split into two balanced full-width rows on < sm; single row on sm+ */}
         <div className="w-full flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-          {/* Sub-row 1A: Back to Production Board + Fireside Studio Title (+ Staging Badge on staging only) */}
+          {/* Sub-row 1A: Workspace-Isolated Fireside Back Button + Fireside Studio Title (+ Staging Badge on staging only) */}
           <div className="w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 min-w-0">
-            <Link
-              href="/studio"
+            <button
+              type="button"
+              onClick={() => onBack?.()}
               data-testid="HS_FIRESIDE_HEADER_NAV_DESKTOP_BTN"
               data-hotspot-id="HS_FIRESIDE_HEADER_NAV_DESKTOP_BTN"
               className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-amber-300 hover:text-amber-200 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 py-1 px-2.5 sm:py-1.5 sm:px-3 rounded-xl transition-all shrink-0 cursor-pointer shadow-sm group"
-              title="Return to Production Board"
-              aria-label="Return to Production Board"
+              title={backLabel || (activeStage && activeStage > 1 ? 'Step back within Fireside' : 'Browse Chapters & Story Scenes')}
+              aria-label={backLabel || (activeStage && activeStage > 1 ? 'Step back within Fireside' : 'Browse Chapters & Story Scenes')}
             >
               <ArrowLeft className="w-3.5 h-3.5 group-hover:-translate-x-0.5 transition-transform text-amber-400" />
-              <span className="hidden sm:inline">Back to Production Board</span>
-              <span className="sm:hidden">Production Board</span>
-            </Link>
+              <span className="hidden sm:inline">
+                {activeStage && activeStage > 1 ? 'Previous Act' : 'Chapters & Scenes'}
+              </span>
+              <span className="sm:hidden">
+                {activeStage && activeStage > 1 ? 'Back' : 'Chapters'}
+              </span>
+            </button>
 
             <div className="flex items-center gap-1.5 sm:gap-2 text-amber-400 min-w-0 flex-wrap justify-end">
               <div className="inline-flex items-center gap-1.5 min-w-0">

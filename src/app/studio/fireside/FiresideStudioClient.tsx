@@ -87,6 +87,10 @@ import type {
   FiresideSceneVisionDeck,
   PersistVisionSelectionPayload,
 } from '@/components/fireside/FiresideVisionWeaveBar';
+import {
+  resolveCurrentlyWorkingScene,
+  writeLastVisitedSceneAct,
+} from '@/utils/sceneActivityFormatter';
 
 function sanitiseFirestoreObject<T>(val: T): T {
   if (val === null || val === undefined) return val;
@@ -301,6 +305,9 @@ export default function FiresideStudioClient() {
   const [isMenuSheetOpen, setIsMenuSheetOpen] = useState<boolean>(false);
   const [isUpgradeSheetOpen, setIsUpgradeSheetOpen] = useState<boolean>(false);
   const [isWelcomeSheetOpen, setIsWelcomeSheetOpen] = useState<boolean>(false);
+  const [isInlineScriptEditing, setIsInlineScriptEditing] = useState<boolean>(false);
+  const hasAutoResumedRef = useRef<boolean>(false);
+  const hasManualUserNavigationRef = useRef<boolean>(false);
   const [isMobileWarmupOpen, setIsMobileWarmupOpen] = useState<boolean>(() =>
     searchParams?.get('soundcheck') === 'true'
   );
@@ -491,11 +498,63 @@ export default function FiresideStudioClient() {
   );
 
   const activeSceneMemory = getSceneMemoryWithDefaults(effectiveSceneId);
+  const rawActiveSceneMemory = scenes[effectiveSceneId];
   const activeMood = activeSceneMemory?.moodTag;
   const activeEditingAuthority: EditingAuthority = resolveEditingAuthority(activeSceneMemory);
-  const isActiveMasterProtected = isSceneMasterProtected(activeSceneMemory);
   const hasCompletedReel = isSceneCompleted(activeSceneMemory);
+  // MW-447 (#6): Restrict "Master Reel Protected" strictly to scenes with a genuine recorded reel (hasCompletedReel)
+  const isActiveMasterProtected = Boolean(
+    hasCompletedReel && isSceneMasterProtected(activeSceneMemory)
+  );
   const isCompleted = hasCompletedReel && !forceRecordMode && !isReviewingTake;
+
+  const currentlyWorkingScene = useMemo(
+    () =>
+      isCleanSlateParam
+        ? null
+        : resolveCurrentlyWorkingScene(scenes, (sid) => getSceneAccess(sid)),
+    [isCleanSlateParam, scenes, getSceneAccess]
+  );
+
+  // MW-447 (#1): Auto-resume onto the user's most recently edited unfinished scene & Act when opening /studio/fireside without ?id= / ?prompt=
+  useEffect(() => {
+    if (
+      initialIdParam ||
+      initialPromptParam ||
+      isCleanSlateParam ||
+      searchParams?.get('qa_seed') ||
+      searchParams?.get('soundcheck') === 'true' ||
+      isDirectRecordRequested ||
+      isDirectEditRequested ||
+      hasAutoResumedRef.current ||
+      hasManualUserNavigationRef.current ||
+      isVaultLoading
+    ) {
+      return;
+    }
+
+    hasAutoResumedRef.current = true;
+    if (!currentlyWorkingScene) return;
+
+    const resumeSpark = FIRESIDE_PROMPT_SPARKS.find(
+      (s) => s.linkedSceneId === currentlyWorkingScene.sceneId
+    );
+    if (!resumeSpark) return;
+
+    activeSparkIdRef.current = resumeSpark.id;
+    setActivePromptSpark(resumeSpark);
+    setSelectedSpark(resumeSpark);
+    setSelectedActStage(currentlyWorkingScene.resumeAct);
+  }, [
+    initialIdParam,
+    initialPromptParam,
+    isCleanSlateParam,
+    searchParams,
+    isDirectRecordRequested,
+    isDirectEditRequested,
+    isVaultLoading,
+    currentlyWorkingScene,
+  ]);
 
   const resolveSceneAuthority = useCallback(
     (sceneId?: string): EditingAuthority => {
@@ -783,6 +842,7 @@ export default function FiresideStudioClient() {
       if (spark.id === activeSparkIdRef.current) {
         return;
       }
+      hasManualUserNavigationRef.current = true;
       clearChapterSwitchUndo();
       activeSparkIdRef.current = spark.id;
       setSelectedSpark(spark);
@@ -1655,6 +1715,101 @@ export default function FiresideStudioClient() {
     }
   };
 
+  const handleResumeWorkingScene = useCallback(
+    (sceneId: string, resumeAct: 1 | 2 | 3 | 4 | 5) => {
+      const spark = FIRESIDE_PROMPT_SPARKS.find((s) => s.linkedSceneId === sceneId);
+      if (!spark) return;
+      hasManualUserNavigationRef.current = true;
+      clearChapterSwitchUndo();
+      activeSparkIdRef.current = spark.id;
+      setSelectedSpark(spark);
+      setActivePromptSpark(spark);
+      setForceRecordMode(false);
+      setEditIntentRequested(false);
+      setIsVaultToolsOpen(false);
+      setPinnedPrompterQuestion(null);
+      setSelectedActStage(resumeAct);
+      writeLastVisitedSceneAct(sceneId, resumeAct);
+      clearTransientUrlOverrides();
+      handleSelectFiresideView('studio');
+    },
+    [clearChapterSwitchUndo, clearTransientUrlOverrides, handleSelectFiresideView]
+  );
+
+  // MW-447 (#3): Workspace-isolated Fireside back arrow — steps back within Fireside and opens Chapters & Story Scenes at Act I (never /studio)
+  const handleFiresideWorkspaceBack = useCallback(() => {
+    if (isLightboxOpen) {
+      setIsLightboxOpen(false);
+      return;
+    }
+    if (isBonusDrawerOpen) {
+      setIsBonusDrawerOpen(false);
+      return;
+    }
+    if (activeView === 'cinema') {
+      handleSelectFiresideView('studio');
+      return;
+    }
+    if (isInlineScriptEditing && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('mw:fireside-exit-inline-edit'));
+      return;
+    }
+    if (hasCompletedReel && (editIntentRequested || forceRecordMode)) {
+      if (effectiveActStage > 1 && selectedActStage && selectedActStage > 1) {
+        const prevAct = (selectedActStage - 1) as 1 | 2 | 3 | 4;
+        setSelectedActStage(prevAct);
+        writeLastVisitedSceneAct(effectiveSceneId, prevAct);
+        return;
+      }
+      handleDoneEditing();
+      return;
+    }
+    if (!isClientShowcaseMode && effectiveActStage > 1) {
+      const prevAct = (effectiveActStage - 1) as 1 | 2 | 3 | 4;
+      setSelectedActStage(prevAct);
+      writeLastVisitedSceneAct(effectiveSceneId, prevAct);
+      return;
+    }
+    setIsChapterSheetOpen(true);
+  }, [
+    isLightboxOpen,
+    isBonusDrawerOpen,
+    activeView,
+    handleSelectFiresideView,
+    isInlineScriptEditing,
+    hasCompletedReel,
+    editIntentRequested,
+    forceRecordMode,
+    effectiveActStage,
+    selectedActStage,
+    effectiveSceneId,
+    handleDoneEditing,
+    isClientShowcaseMode,
+  ]);
+
+  const firesideBackLabel = useMemo(() => {
+    if (activeView === 'cinema') return 'Return to Fireside Studio scene';
+    if (isInlineScriptEditing) return 'Exit script editor back to scene';
+    if (hasCompletedReel && (editIntentRequested || forceRecordMode)) {
+      return selectedActStage && selectedActStage > 1
+        ? `Step back to Act ${selectedActStage - 1}`
+        : 'Return to scene overview';
+    }
+    if (!isClientShowcaseMode && effectiveActStage > 1) {
+      return `Step back to Act ${effectiveActStage - 1}`;
+    }
+    return 'Open Chapters & Story Scenes';
+  }, [
+    activeView,
+    isInlineScriptEditing,
+    hasCompletedReel,
+    editIntentRequested,
+    forceRecordMode,
+    selectedActStage,
+    isClientShowcaseMode,
+    effectiveActStage,
+  ]);
+
   const handleSelectSceneById = useCallback(
     (sceneId: string) => {
       const spark = FIRESIDE_PROMPT_SPARKS.find((s) => s.linkedSceneId === sceneId);
@@ -1867,6 +2022,8 @@ export default function FiresideStudioClient() {
         isSaving={isSaving}
         isSynced={isSynced}
         isOffline={isOffline}
+        backLabel={firesideBackLabel}
+        onBack={handleFiresideWorkspaceBack}
         onOpenChapterSheet={() => setIsChapterSheetOpen(true)}
         onOpenLangSheet={() => setIsLangSheetOpen(true)}
         onOpenMenuSheet={() => setIsMenuSheetOpen(true)}
@@ -1875,11 +2032,13 @@ export default function FiresideStudioClient() {
       {/* 1. Desktop / Unfolded Tablet Navigation & Synchronisation Deck (>= 768px) */}
       <div className="md:sticky md:top-0 z-30 w-full">
         <div className="hidden md:block w-full">
-        {/* Discreet Elder Auth Header with Desktop Stage Ingress & Dynamic Stage Badge */}
+        {/* Discreet Elder Auth Header with Workspace-Isolated Fireside Back & Dynamic Stage Badge */}
         <FiresideAuthHeader
           activePartTitle={`${activePartRoman} • Scene ${activeSceneNumInPart}`}
           activeStage={effectiveActStage}
           activeSceneMemory={activeSceneMemory}
+          backLabel={firesideBackLabel}
+          onBack={handleFiresideWorkspaceBack}
         />
 
         {/* 2. Reassuring Vault Synchronisation HUD Strip */}
@@ -2147,6 +2306,8 @@ export default function FiresideStudioClient() {
                 editingAuthority={activeEditingAuthority}
                 resolveSceneAuthority={resolveSceneAuthority}
                 activeSceneMemory={activeSceneMemory}
+                rawSceneMemory={rawActiveSceneMemory}
+                onInlineEditStateChange={setIsInlineScriptEditing}
                 getSceneMemory={(sceneId?: string) => sceneId ? getSceneMemoryWithDefaults(sceneId) : undefined}
                 sceneVisionDeck={remoteVisionDeck}
                 onPersistVisionSelection={handlePersistVisionSelection}
@@ -2175,8 +2336,7 @@ export default function FiresideStudioClient() {
               />
             </div>
 
-            {/* Active Recording Surface below card (rendered when NOT already mounted inline inside Act III) */}
-            {!isCompleted && !isInlineAct3Active && recorderStudioBlock}
+            {/* MW-447 (#5): Act III Recorder is strictly isolated to Act III (inlineAct3RecorderNode) — never rendered beneath Act I or Act II */}
 
             {/* Top-Level Bonus Memory Drawer Trigger for In-Progress / Unrecorded Unlocked Scenes */}
             {!hasCompletedReel && !isActiveSceneLockedPreview && (
@@ -2591,6 +2751,9 @@ export default function FiresideStudioClient() {
         wovenPercent={vaultProgressPercent}
         premieredCount={premieredCount}
         getSceneMemory={(id: string) => getSceneMemoryWithDefaults(id)}
+        rawScenesMap={scenes}
+        currentlyWorkingScene={currentlyWorkingScene}
+        onResumeWorkingScene={handleResumeWorkingScene}
         getSceneAccess={getSceneAccess}
         onSelectScene={handleSelectSceneById}
         onOpenUpgradeSheet={() => setIsUpgradeSheetOpen(true)}
@@ -2613,6 +2776,9 @@ export default function FiresideStudioClient() {
         tierLabel={activeTierLabel}
         showStagingBadge={showStagingBadge}
         commitSha={process.env.NEXT_PUBLIC_COMMIT_SHA || ''}
+        currentSceneId={effectiveSceneId}
+        activeActStage={(effectiveActStage <= 4 ? effectiveActStage : 1) as 1 | 2 | 3 | 4}
+        isRecording={isFiresideRecording}
         onLaunchSoundcheck={() => setIsMobileWarmupOpen(true)}
         onSignOut={() => void logout?.(false)}
       />
