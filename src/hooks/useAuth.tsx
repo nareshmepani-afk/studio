@@ -164,14 +164,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Update Firebase Auth profile
       await updateProfile(firebaseUser, { displayName: name });
 
-      // Create the Host profile in Firestore
+      // Create the Host profile in Firestore (seed free_host_pass_active so invited testers unlock Part I Act III recording on Desktop Soundstage)
       const userProfileRef = doc(db, 'users', firebaseUser.uid);
-      const newUserProfile: Director = {
+      const newUserProfile: Director & Partial<UserAccount> = {
         uid: firebaseUser.uid,
         email: firebaseUser.email!,
         displayName: name,
         role: 'Director',
         subscriptionStatus: 'trial',
+        directorPassStatus: 'free_host_pass_active',
+        freeDirectorPassActivatedDate: new Date().toISOString(),
         storageQuota: {
           used: 0,
           total: 5 * 1024 * 1024 * 1024, // 5 GB

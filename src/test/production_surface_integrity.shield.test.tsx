@@ -271,5 +271,9 @@ describe('MW-448: Production Surface Integrity & Option (a) V1 Remote Safeguard 
       'utf8'
     );
     expect(firesideClientSrc).toContain('(requiresCloudVaultHydration && hydratedCloudUid !== user?.uid)');
+
+    // Verify Gap A dry-run safeguard: new registration seeds directorPassStatus: 'free_host_pass_active' so Part I Act III never blocks invited testers
+    const useAuthSrc = fs.readFileSync('src/hooks/useAuth.tsx', 'utf8');
+    expect(useAuthSrc).toContain("directorPassStatus: 'free_host_pass_active'");
   });
 });

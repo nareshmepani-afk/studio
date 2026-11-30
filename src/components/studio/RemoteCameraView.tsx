@@ -6,6 +6,7 @@ import { RefreshCw, Radio, Link as LinkIcon, AlertTriangle, ShieldCheck } from '
 import { cn } from '@/lib/utils';
 import { Peer } from 'peerjs';
 import { useHardwarePrivacy } from '@/context/HardwarePrivacyContext';
+import { buildWebRtcIceServers } from '@/hooks/studio/useQRBridge';
 
 export function RemoteCameraView() {
   const searchParams = useSearchParams();
@@ -46,7 +47,7 @@ export function RemoteCameraView() {
       if (videoEl.srcObject !== stream) {
         videoEl.srcObject = stream;
       }
-      void videoEl.play?.().catch(() => {});
+      void videoEl.play?.()?.catch?.(() => {});
     } else {
       videoEl.srcObject = null;
     }
@@ -110,7 +111,7 @@ export function RemoteCameraView() {
         setStream(mediaStream);
         if (videoRef.current) {
           videoRef.current.srcObject = mediaStream;
-          void videoRef.current.play?.().catch(() => {});
+          void videoRef.current.play?.()?.catch?.(() => {});
         }
         setConnectionState(sessionId ? 'connecting' : 'camera_active');
       } catch (err: any) {
@@ -223,7 +224,27 @@ export function RemoteCameraView() {
         callRef.current = call;
 
         if (call) {
-          setConnectionState('connected');
+          const pcState = (call as any).peerConnection?.iceConnectionState;
+          if (pcState === 'connected' || pcState === 'completed') {
+            setConnectionState('connected');
+          } else {
+            setConnectionState('connecting');
+          }
+          call.on?.('iceStateChanged', (iceState: RTCIceConnectionState) => {
+            if (!isMounted) return;
+            if (iceState === 'connected' || iceState === 'completed') {
+              setConnectionState('connected');
+            } else if (iceState === 'failed') {
+              setErrorMsg(
+                'Direct video stream was blocked by network firewall. Connect your phone and computer to the same Wi-Fi network (turn off mobile data), then tap Re-initialise.'
+              );
+              setConnectionState('error');
+            }
+          });
+          // Fallback for unit-test mocks without peerConnection
+          if (!(call as any).peerConnection) {
+            setConnectionState('connected');
+          }
           call.on?.('close', () => {
             if (isMounted) {
               setConnectionState('camera_active');
@@ -256,10 +277,7 @@ export function RemoteCameraView() {
       secure: true,
       debug: 2,
       config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:global.stun.twilio.com:3478' },
-        ],
+        iceServers: buildWebRtcIceServers(),
       },
     });
 

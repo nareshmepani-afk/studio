@@ -967,16 +967,34 @@ export default function SoloStage({
   const [showStitchFallbackModal, setShowStitchFallbackModal] = useState(false);
   const [stuckEdl, setStuckEdl] = useState<any[]>([]);
 
-  // Automatically close the Wireless Lens Bridge modal once linked
+  // Automatically activate camera stage & close Wireless Lens Bridge modal once live video packets arrive
   useEffect(() => {
-    if (isWirelessLinked && isCameraQRModalOpen) {
-      console.log("[SoloStage] Wireless lens linked! Automatically closing pairing modal.");
-      setIsCameraQRModalOpen(false);
-      toast.success("Wireless Lens Connected", {
-        description: "Your smartphone feed is now active and selected as the main camera stream!"
-      });
+    if (isWirelessLinked) {
+      if (!isCameraActive) {
+        setIsCameraActive(true);
+      }
+      if (isCameraQRModalOpen) {
+        console.log("[SoloStage] Wireless lens linked! Automatically closing pairing modal.");
+        setIsCameraQRModalOpen(false);
+        toast.success("Wireless Lens Connected", {
+          description: "Your smartphone feed is now active and selected as the main camera stream!"
+        });
+      }
     }
-  }, [isWirelessLinked, isCameraQRModalOpen]);
+  }, [isWirelessLinked, isCameraActive, isCameraQRModalOpen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleIceFailed = () => {
+      toast.warning('Wireless Video Blocked by Network / Wi-Fi', {
+        description:
+          'Signaling linked, but direct video packets were blocked. Connect your phone and computer to the same Wi-Fi network (temporarily disable 5G/Mobile Data), then tap Re-initialise on your phone. Keeping your Studio Webcam active.',
+        duration: 8000,
+      });
+    };
+    window.addEventListener('remote-camera-ice-failed', handleIceFailed);
+    return () => window.removeEventListener('remote-camera-ice-failed', handleIceFailed);
+  }, []);
   
   // 2. Bind the robust MediaRecorder Hook
   const { 
@@ -2235,10 +2253,13 @@ export default function SoloStage({
     onTheaterToggle?.(isReelTheaterOpen || isTheaterExpanded);
   }, [isReelTheaterOpen, isTheaterExpanded, onTheaterToggle]);
 
-  // 3. Mount Stream to Live Video Element
+  // 3. Mount Stream to Live Video Element (explicitly calling .play() on dynamic WebRTC / USB stream swaps)
   useEffect(() => {
     if (videoRef.current && stream && !recordedBlob) {
-      videoRef.current.srcObject = stream;
+      if (videoRef.current.srcObject !== stream) {
+        videoRef.current.srcObject = stream;
+      }
+      void videoRef.current.play?.()?.catch?.(() => {});
     } else if (videoRef.current && !stream) {
       videoRef.current.srcObject = null;
     }
@@ -3899,19 +3920,36 @@ export default function SoloStage({
                             <Camera className="w-4 h-4 text-emerald-400 animate-pulse shrink-0" />
                             <div className="flex flex-col">
                               <span className="text-xs font-bold text-white/90">Camera Angle & Lighting</span>
-                              <span className="text-[9px] text-white/40">Optics active ({cleanActiveCameraLabel} • {activeResolutionLabel}). Video stream is in full view.</span>
+                              <span className="text-[9px] text-white/40">
+                                Optics active ({activeInput === 'wireless' ? 'Smartphone Wireless Lens • 1080P' : `${cleanActiveCameraLabel} • ${activeResolutionLabel}`}). Video stream is in full view.
+                              </span>
                               <div className="mt-2 flex flex-col gap-1">
                                 <label htmlFor="tech-scout-camera-select" className="text-[8px] font-black uppercase tracking-widest text-emerald-400/80">
-                                  Camera Source (USB / Integrated)
+                                  Camera Source (USB / Wireless / Integrated)
                                 </label>
                                 <select
                                   id="tech-scout-camera-select"
                                   aria-label="Camera Source"
                                   data-testid="tech-scout-camera-select"
-                                  value={selectedVideoDeviceId}
-                                  onChange={(e) => selectVideoDevice(e.target.value)}
+                                  value={activeInput === 'wireless' && isWirelessLinked ? '__wireless_phone__' : selectedVideoDeviceId}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '__wireless_phone__') {
+                                      switchInput('wireless');
+                                      return;
+                                    }
+                                    if (activeInput === 'wireless') {
+                                      switchInput('studio');
+                                    }
+                                    selectVideoDevice(val);
+                                  }}
                                   className="w-full bg-slate-950/90 border border-white/15 hover:border-emerald-500/40 focus:border-emerald-400 text-white text-xs rounded-xl px-2.5 py-1.5 font-sans outline-none transition-colors cursor-pointer"
                                 >
+                                  {isWirelessLinked && (
+                                    <option value="__wireless_phone__" className="bg-slate-950 text-emerald-300 font-bold">
+                                      📱 Smartphone Wireless Lens (Connected)
+                                    </option>
+                                  )}
                                   {sanitizedVideoDevices.length === 0 ? (
                                     <option value="">{cleanActiveCameraLabel || 'System Default Camera'}</option>
                                   ) : (
@@ -4253,7 +4291,9 @@ export default function SoloStage({
                        <span data-testid="OPTICS_BLUR_STATUS" className="text-[8px] text-white/50 uppercase tracking-wider block">
                          {isVirtualCameraActive
                            ? 'Managed by virtual camera (e.g. NuroumBlur)'
-                           : !stream || activeInput === 'wireless'
+                           : activeInput === 'wireless'
+                           ? 'Natural optical depth-of-field via your mobile lens'
+                           : !stream
                            ? 'Softening unavailable while camera is inactive'
                            : isRecording
                            ? 'Locked during active recording'

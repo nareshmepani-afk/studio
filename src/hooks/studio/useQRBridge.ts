@@ -3,6 +3,27 @@
 import { useState, useEffect, useRef } from 'react';
 import { useStudioState } from '@/hooks/studio/useStudioState';
 
+export function buildWebRtcIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ];
+  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL;
+  if (turnUrl) {
+    servers.push({
+      urls: turnUrl,
+      ...(process.env.NEXT_PUBLIC_TURN_USERNAME
+        ? { username: process.env.NEXT_PUBLIC_TURN_USERNAME }
+        : {}),
+      ...(process.env.NEXT_PUBLIC_TURN_CREDENTIAL
+        ? { credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL }
+        : {}),
+    });
+  }
+  return servers;
+}
+
 export function useQRBridge(memoryId: string | null) {
   const [peerState, setPeerState] = useState<'idle' | 'syncing' | 'authorised'>('idle');
   const peerRef = useRef<any>(null);
@@ -71,13 +92,10 @@ export function useQRBridge(memoryId: string | null) {
           port: 443,
           path: '/',
           secure: true,
-          debug: 3,
+          debug: 2,
           config: {
-            iceServers: [
-              { urls: 'stun:stun.l.google.com:19302' },
-              { urls: 'stun:global.stun.twilio.com:3478' }
-            ]
-          }
+            iceServers: buildWebRtcIceServers(),
+          },
         });
 
         peer.on('open', (id) => {
@@ -130,16 +148,89 @@ export function useQRBridge(memoryId: string | null) {
         });
 
         peer.on('call', (call) => {
-          if (!isMounted) { call.close(); return; }
+          if (!isMounted) {
+            call.close();
+            return;
+          }
           console.log('[useQRBridge] Incoming remote camera Media Call received...');
           call.answer();
 
+          let hasPromotedStream = false;
+          let pendingStream: MediaStream | null = null;
+          let iceTimeout: ReturnType<typeof setTimeout> | null = null;
+
+          const clearIceWatchdog = () => {
+            if (iceTimeout) {
+              clearTimeout(iceTimeout);
+              iceTimeout = null;
+            }
+          };
+
+          const promoteRemoteStream = (streamToBind: MediaStream) => {
+            if (!isMounted || hasPromotedStream) return;
+            hasPromotedStream = true;
+            clearIceWatchdog();
+            console.log('[useQRBridge] WebRTC Remote Camera media packets verified & bound.');
+            window.dispatchEvent(
+              new CustomEvent('remote-camera-active', {
+                detail: { stream: streamToBind },
+              })
+            );
+          };
+
+          call.on?.('iceStateChanged', (iceState: RTCIceConnectionState) => {
+            if (!isMounted) return;
+            if ((iceState === 'connected' || iceState === 'completed') && pendingStream) {
+              promoteRemoteStream(pendingStream);
+            } else if (iceState === 'failed') {
+              clearIceWatchdog();
+              window.dispatchEvent(new CustomEvent('remote-camera-ice-failed'));
+            }
+          });
+
           call.on('stream', (remoteStream) => {
             if (!isMounted) return;
-            console.log('[useQRBridge] WebRTC Remote Camera stream received and bound.');
-            window.dispatchEvent(new CustomEvent('remote-camera-active', {
-              detail: { stream: remoteStream }
-            }));
+            pendingStream = remoteStream;
+            const videoTrack = remoteStream.getVideoTracks?.()?.[0];
+            const pcState = (call as any).peerConnection?.iceConnectionState;
+
+            // In Chromium WebRTC, `ontrack` fires during SDP negotiation with `videoTrack.muted === true`
+            // BEFORE UDP/ICE packets arrive. Only swap away from the narrator's USB webcam once media flows!
+            if (
+              !videoTrack ||
+              videoTrack.muted !== true ||
+              pcState === 'connected' ||
+              pcState === 'completed'
+            ) {
+              promoteRemoteStream(remoteStream);
+              return;
+            }
+
+            videoTrack.addEventListener(
+              'unmute',
+              () => {
+                promoteRemoteStream(remoteStream);
+              },
+              { once: true }
+            );
+
+            clearIceWatchdog();
+            iceTimeout = setTimeout(() => {
+              if (!isMounted || hasPromotedStream) return;
+              const latestIce = (call as any).peerConnection?.iceConnectionState;
+              if (latestIce === 'connected' || latestIce === 'completed' || !videoTrack.muted) {
+                promoteRemoteStream(remoteStream);
+              } else {
+                window.dispatchEvent(new CustomEvent('remote-camera-ice-failed'));
+              }
+            }, 8000);
+          });
+
+          call.on?.('close', () => {
+            clearIceWatchdog();
+            if (isMounted) {
+              window.dispatchEvent(new CustomEvent('remote-camera-disconnected'));
+            }
           });
         });
 
