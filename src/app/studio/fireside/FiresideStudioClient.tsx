@@ -236,7 +236,7 @@ const FiresidePrompterBanner: React.FC<FiresidePrompterBannerProps> = ({
 
 export default function FiresideStudioClient() {
   const searchParams = useSearchParams();
-  const { user, logout } = useAuth() as any;
+  const { user, loading: isAuthLoading, logout } = useAuth() as any;
   const { logEvent, traceInteraction } = useJourneyLogger(user?.uid || null);
 
   // Global Capturing Click Listener for Hotspot Telemetry (Rule 8: Zero-Footprint Telemetry)
@@ -516,8 +516,34 @@ export default function FiresideStudioClient() {
     [isCleanSlateParam, scenes, getSceneAccess]
   );
 
-  // MW-447 (#1): Auto-resume onto the user's most recently edited unfinished scene & Act when opening /studio/fireside without ?id= / ?prompt=
+  // MW-448: Track cloud vault hydration per authenticated UID so auto-resume never fires during the
+  // 1-render transition window between Firebase Auth resolving (`isAuthLoading -> false`) and
+  // `useCurriculumVault` activating its Firestore `onSnapshot` listener (`isVaultLoading -> true`).
+  const sawVaultLoadingUidRef = useRef<string | null>(null);
+  const [hydratedCloudUid, setHydratedCloudUid] = useState<string | null>(null);
+
+  if (user?.uid && !user.uid.startsWith('guest') && isVaultLoading) {
+    sawVaultLoadingUidRef.current = user.uid;
+  }
+
   useEffect(() => {
+    const activeUid = user?.uid;
+    if (!activeUid || activeUid.startsWith('guest')) {
+      setHydratedCloudUid(null);
+      return;
+    }
+    if (
+      !isVaultLoading &&
+      (sawVaultLoadingUidRef.current === activeUid || Object.keys(scenes).length > 0)
+    ) {
+      setHydratedCloudUid(activeUid);
+    }
+  }, [user?.uid, isVaultLoading, scenes]);
+
+  // MW-448: Auto-resume onto the user's most recently worked scene in pure chronological order
+  // at its saved Act (waiting for Firebase Auth + Firestore scenes hydration before locking hasAutoResumedRef!)
+  useEffect(() => {
+    const requiresCloudVaultHydration = Boolean(user?.uid && !user.uid.startsWith('guest'));
     if (
       initialIdParam ||
       initialPromptParam ||
@@ -528,12 +554,13 @@ export default function FiresideStudioClient() {
       isDirectEditRequested ||
       hasAutoResumedRef.current ||
       hasManualUserNavigationRef.current ||
-      isVaultLoading
+      isAuthLoading ||
+      isVaultLoading ||
+      (requiresCloudVaultHydration && hydratedCloudUid !== user?.uid)
     ) {
       return;
     }
 
-    hasAutoResumedRef.current = true;
     if (!currentlyWorkingScene) return;
 
     const resumeSpark = FIRESIDE_PROMPT_SPARKS.find(
@@ -541,6 +568,7 @@ export default function FiresideStudioClient() {
     );
     if (!resumeSpark) return;
 
+    hasAutoResumedRef.current = true;
     activeSparkIdRef.current = resumeSpark.id;
     setActivePromptSpark(resumeSpark);
     setSelectedSpark(resumeSpark);
@@ -552,7 +580,10 @@ export default function FiresideStudioClient() {
     searchParams,
     isDirectRecordRequested,
     isDirectEditRequested,
+    isAuthLoading,
     isVaultLoading,
+    hydratedCloudUid,
+    user?.uid,
     currentlyWorkingScene,
   ]);
 
@@ -1684,6 +1715,15 @@ export default function FiresideStudioClient() {
     ? 'Open Cinema'
     : 'Premiere';
 
+  const handleUserSelectActStage = useCallback(
+    (nextAct: 1 | 2 | 3 | 4 | 5) => {
+      hasManualUserNavigationRef.current = true;
+      setSelectedActStage(nextAct);
+      writeLastVisitedSceneAct(effectiveSceneId, nextAct);
+    },
+    [effectiveSceneId]
+  );
+
   const handleBottomPrimaryAction = () => {
     if (isActiveSceneLockedPreview) {
       setIsUpgradeSheetOpen(true);
@@ -1694,18 +1734,18 @@ export default function FiresideStudioClient() {
       return;
     }
     if (effectiveActStage === 1) {
-      setSelectedActStage(2);
+      handleUserSelectActStage(2);
     } else if (effectiveActStage === 2) {
-      setSelectedActStage(3);
+      handleUserSelectActStage(3);
     } else if (effectiveActStage === 3) {
       if (hasCompletedReel) {
-        setSelectedActStage(4);
+        handleUserSelectActStage(4);
       } else if (typeof document !== 'undefined') {
         const el = document.getElementById('fireside-active-studio');
         el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       }
     } else if (effectiveActStage === 4) {
-      setSelectedActStage(5);
+      handleUserSelectActStage(5);
     } else {
       if (isPublishedScene) {
         handleSelectFiresideView('cinema');
@@ -2322,7 +2362,7 @@ export default function FiresideStudioClient() {
                 onLanguageChange={handleLanguageChange}
                 onPhotoPromptClick={handlePhotoPromptClick}
                 selectedActStage={selectedActStage}
-                onSelectActStage={setSelectedActStage}
+                onSelectActStage={handleUserSelectActStage}
                 onOpenScreeningRoom={() => setIsLightboxOpen(true)}
                 onWarmupComplete={() => {
                   logEvent('FIRESIDE_WARMUP_COMPLETED' as any, {

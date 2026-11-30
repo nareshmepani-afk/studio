@@ -33,7 +33,7 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
     localStorage.clear();
   });
 
-  it('1 & 2. Formats UK 24h edit timestamps accurately, ignores untouched memoir_* shells, and prioritises unfinished drafts for Currently Working On', () => {
+  it('1 & 2. Formats UK 24h edit timestamps accurately, ignores untouched memoir_* shells, and resolves pure chronological Last Worked On + status badge', () => {
     const fixedNow = new Date(2026, 10, 30, 14, 30, 0).getTime(); // 30 Nov 2026, 14:30 local
     const today1221 = new Date(2026, 10, 30, 12, 21, 0).getTime();
     const yesterday2053 = new Date(2026, 10, 29, 20, 53, 0).getTime();
@@ -55,7 +55,7 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
       })
     ).toBeNull();
 
-    // Unfinished "Crossroads and Choices" (part-2-scene-3) prioritised over published "A Child of Two Worlds" (part-1-scene-1) even if published has newer timestamp
+    // Pure chronological order: "Crossroads and Choices" edited today 12:21 beats published "A Child of Two Worlds" edited Nov 28
     writeLastVisitedSceneAct('part-2-scene-3', 2);
     const scenesMap: Record<string, any> = {
       'part-1-scene-1': {
@@ -63,7 +63,7 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
         sceneId: 'part-1-scene-1',
         prose: 'Published childhood memory.',
         status: 'published',
-        updatedAt: fixedNow,
+        updatedAt: nov28,
       },
       'part-2-scene-3': {
         id: 'doc_crossroads_3',
@@ -88,6 +88,7 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
     expect(working).not.toBeNull();
     expect(working?.sceneId).toBe('part-2-scene-3');
     expect(working?.sceneTitle).toBe('Crossroads and Choices');
+    expect(working?.statusLabel).toBe('✍️ Draft');
     expect(working?.editedLabel).toBe('Edited today, 12:21');
     expect(working?.resumeAct).toBe(2);
     expect(working?.resumeActLabel).toBe('Act II: Weave');
@@ -143,8 +144,9 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
     );
 
     const pinnedCard = screen.getByTestId('HS_FIRESIDE_CURRENTLY_WORKING_CARD');
-    expect(pinnedCard).toHaveTextContent('Currently Working On');
+    expect(pinnedCard).toHaveTextContent('Last Worked On');
     expect(pinnedCard).toHaveTextContent('Crossroads and Choices');
+    expect(pinnedCard).toHaveTextContent('Draft');
     expect(pinnedCard).toHaveTextContent('Edited today,');
     expect(screen.getByTestId('HS_FIRESIDE_SCENE_EDITED_part-2-scene-3')).toHaveTextContent(
       'Edited today,'
@@ -164,7 +166,7 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
       />
     );
     const headerTimestamp = screen.getByTestId('carousel-card-edited-timestamp');
-    expect(headerTimestamp).toHaveTextContent('Working on script');
+    expect(headerTimestamp).toHaveTextContent('Draft');
     expect(headerTimestamp).toHaveTextContent('Edited today,');
     unmountCarousel();
 
@@ -182,10 +184,12 @@ describe('MW-447: Fireside & Soundstage 6-Item UX Suite', () => {
         onToggleFlagPrompt={vi.fn()}
         canAccess={true}
         lastEditedLabel="Edited today, 12:21"
+        activityStatusLabel="✍️ Draft"
         isCurrentlyWorking={true}
       />
     );
-    expect(screen.getByTestId('prompt-card-working-badge-p6')).toHaveTextContent('Working On');
+    expect(screen.getByTestId('prompt-card-working-badge-p6')).toHaveTextContent('Last Worked On');
+    expect(screen.getByTestId('prompt-card-activity-status-p6')).toHaveTextContent('Draft');
     expect(screen.getByTestId('prompt-card-edited-label-p6')).toHaveTextContent(
       'Edited today, 12:21'
     );

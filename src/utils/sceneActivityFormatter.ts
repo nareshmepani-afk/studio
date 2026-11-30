@@ -274,6 +274,51 @@ export function formatActShortLabel(actStage: 1 | 2 | 3 | 4 | 5): string {
   }
 }
 
+export function resolveSceneActivityStatusLabel(mem?: Record<string, any> | null): string {
+  if (!mem) return '✍️ Draft';
+  if (mem.status === 'published' || mem.currentStatus === 'published') {
+    return '🚀 In Cinema';
+  }
+  if (isSceneCompleted(mem as Partial<UnifiedCurriculumMemory>)) {
+    return '🎬 Recorded';
+  }
+  if (
+    (typeof mem.activeVision === 'string' && mem.activeVision.trim().length > 0) ||
+    (Array.isArray(mem.productionTakes) && mem.productionTakes.length > 0) ||
+    (typeof mem.productionStage === 'number' && mem.productionStage >= 2)
+  ) {
+    return '✨ Woven';
+  }
+  return '✍️ Draft';
+}
+
+export function resolveSceneCompactStatusBadge(
+  mem?: Record<string, any> | null
+): 'IN CINEMA' | 'RECORDED' | 'WOVEN' | 'DRAFT' {
+  if (!mem) return 'DRAFT';
+  if (mem.status === 'published' || mem.currentStatus === 'published') {
+    return 'IN CINEMA';
+  }
+  if (isSceneCompleted(mem as Partial<UnifiedCurriculumMemory>)) {
+    return 'RECORDED';
+  }
+  if (
+    (typeof mem.activeVision === 'string' && mem.activeVision.trim().length > 0) ||
+    (Array.isArray(mem.productionTakes) && mem.productionTakes.length > 0) ||
+    (typeof mem.productionStage === 'number' && mem.productionStage >= 2)
+  ) {
+    return 'WOVEN';
+  }
+  return 'DRAFT';
+}
+
+export interface NextToTellSceneInfo {
+  sceneId: string;
+  sceneTitle: string;
+  partRoman: string;
+  sceneNumber: number;
+}
+
 export interface CurrentlyWorkingSceneInfo {
   sceneId: string;
   sceneTitle: string;
@@ -282,16 +327,76 @@ export interface CurrentlyWorkingSceneInfo {
   partTitle: string;
   lastEditedMs: number;
   editedLabel: string;
+  statusLabel: string;
   resumeAct: 1 | 2 | 3 | 4 | 5;
   resumeActLabel: string;
   isUnfinished: boolean;
+  nextToTellScene?: NextToTellSceneInfo | null;
 }
 
 /**
- * Resolves the user's primary "Currently Working On" scene across all 30 memoir scenes:
- *   1. Most recently edited UNFINISHED scene (`status !== 'published'`), unlocked for editing.
- *   2. Fallback: Most recently edited published (`IN CINEMA`) scene if all touched scenes are published.
- *   3. Returns `null` if the user has zero touched scenes yet (caller falls back to `Part I · Scene 1`).
+ * Finds the next unlocked unfinished scene to tell after `afterSceneId` (wrapping around if needed).
+ */
+export function resolveNextToTellScene(
+  scenesMap: Record<string, Partial<UnifiedCurriculumMemory> | undefined> | undefined | null,
+  afterSceneId?: string,
+  getSceneAccess?: (sceneId: string) => SceneAccessEvaluation | undefined
+): NextToTellSceneInfo | null {
+  const orderedScenes: Array<{
+    sceneId: string;
+    sceneTitle: string;
+    partRoman: string;
+    sceneNumber: number;
+  }> = [];
+
+  for (const part of MASTER_STORY_STRUCTURE) {
+    if (part.isDemo) continue;
+    const partRoman = part.title.split(':')[0]?.trim() || part.title;
+    for (const scene of part.scenes) {
+      orderedScenes.push({
+        sceneId: scene.id,
+        sceneTitle: scene.title,
+        partRoman,
+        sceneNumber: scene.sceneNumber,
+      });
+    }
+  }
+
+  if (orderedScenes.length === 0) return null;
+
+  const startIndex = afterSceneId
+    ? Math.max(0, orderedScenes.findIndex((s) => s.sceneId === afterSceneId) + 1)
+    : 0;
+
+  for (let offset = 0; offset < orderedScenes.length; offset++) {
+    const candidate = orderedScenes[(startIndex + offset) % orderedScenes.length];
+    if (candidate.sceneId === afterSceneId) continue;
+
+    const access = getSceneAccess?.(candidate.sceneId);
+    if (access?.isLockedPreview) continue;
+
+    const sceneDef = getSceneById(candidate.sceneId);
+    const mem = scenesMap
+      ? scenesMap[candidate.sceneId] ||
+        (sceneDef?.promptId ? scenesMap[sceneDef.promptId] : undefined)
+      : undefined;
+
+    const isPublished =
+      mem?.status === 'published' || (mem as any)?.currentStatus === 'published';
+    const hasReel = isSceneCompleted(mem as Partial<UnifiedCurriculumMemory>);
+    if (!isPublished && !hasReel) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the user's most recently worked scene across all 30 memoir scenes in pure
+ * chronological `lastEditedMs` order, pairing it with its explicit status badge
+ * (`✍️ Draft`, `✨ Woven`, `🎬 Recorded`, or `🚀 In Cinema`) and subtle `nextToTellScene`
+ * pointer when the latest scene is already `🚀 In Cinema`.
  */
 export function resolveCurrentlyWorkingScene(
   scenesMap: Record<string, Partial<UnifiedCurriculumMemory> | undefined> | undefined | null,
@@ -300,8 +405,7 @@ export function resolveCurrentlyWorkingScene(
 ): CurrentlyWorkingSceneInfo | null {
   if (!scenesMap) return null;
 
-  const unfinishedCandidates: CurrentlyWorkingSceneInfo[] = [];
-  const publishedCandidates: CurrentlyWorkingSceneInfo[] = [];
+  const candidates: CurrentlyWorkingSceneInfo[] = [];
 
   for (const part of MASTER_STORY_STRUCTURE) {
     if (part.isDemo) continue;
@@ -324,7 +428,7 @@ export function resolveCurrentlyWorkingScene(
       const partMeta = getPartForScene(scene.id);
       const partRoman = partMeta?.title.split(':')[0]?.trim() || `Part ${scene.partNumber}`;
 
-      const info: CurrentlyWorkingSceneInfo = {
+      candidates.push({
         sceneId: scene.id,
         sceneTitle: getSceneById(scene.id)?.title || scene.title,
         sceneNumber: scene.sceneNumber,
@@ -332,28 +436,20 @@ export function resolveCurrentlyWorkingScene(
         partTitle: part.title,
         lastEditedMs,
         editedLabel,
+        statusLabel: resolveSceneActivityStatusLabel(mem),
         resumeAct,
         resumeActLabel: formatActShortLabel(resumeAct),
         isUnfinished: !isPublished,
-      };
-
-      if (!isPublished) {
-        unfinishedCandidates.push(info);
-      } else {
-        publishedCandidates.push(info);
-      }
+      });
     }
   }
 
-  unfinishedCandidates.sort((a, b) => b.lastEditedMs - a.lastEditedMs);
-  if (unfinishedCandidates.length > 0) {
-    return unfinishedCandidates[0];
-  }
+  candidates.sort((a, b) => b.lastEditedMs - a.lastEditedMs);
+  if (candidates.length === 0) return null;
 
-  publishedCandidates.sort((a, b) => b.lastEditedMs - a.lastEditedMs);
-  if (publishedCandidates.length > 0) {
-    return publishedCandidates[0];
+  const top = candidates[0];
+  if (!top.isUnfinished) {
+    top.nextToTellScene = resolveNextToTellScene(scenesMap, top.sceneId, getSceneAccess);
   }
-
-  return null;
+  return top;
 }

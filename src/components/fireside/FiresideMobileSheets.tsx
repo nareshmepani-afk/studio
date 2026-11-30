@@ -35,6 +35,8 @@ import { MemoryCoordinatesBar } from '@/components/studio/MemoryCoordinatesBar';
 import { StudioSurfaceSwitcher } from '@/components/studio/StudioSurfaceSwitcher';
 import {
   formatMemoryUkEditedLabel,
+  hasAuthenticUserSceneActivity,
+  resolveSceneCompactStatusBadge,
   type CurrentlyWorkingSceneInfo,
 } from '@/utils/sceneActivityFormatter';
 
@@ -105,48 +107,77 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5">
-          {/* MW-447 (#1 & #2): Pinned "✍️ Currently Working On" Resume Hero Card */}
+          {/* MW-448 (#1): Pinned "🕒 Last Worked On" Resume Hero Card + subtle "Next to Tell" link when In Cinema */}
           {currentlyWorkingScene && (
-            <button
-              type="button"
-              data-testid="HS_FIRESIDE_CURRENTLY_WORKING_CARD"
-              onClick={() => {
-                if (onResumeWorkingScene) {
-                  onResumeWorkingScene(
-                    currentlyWorkingScene.sceneId,
-                    currentlyWorkingScene.resumeAct
-                  );
-                } else {
-                  onSelectScene(currentlyWorkingScene.sceneId);
-                }
-                onOpenChange(false);
-              }}
-              className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-stone-900/95 to-stone-900/90 border border-amber-400/60 hover:border-amber-300 text-left flex items-center justify-between gap-3 shadow-lg shadow-amber-500/10 cursor-pointer transition-all active:scale-98"
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-200">
-                    ✍️ Currently Working On
-                  </span>
-                  <span className="text-[10px] font-mono font-semibold text-sky-300">
-                    {currentlyWorkingScene.resumeActLabel}
-                  </span>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                data-testid="HS_FIRESIDE_CURRENTLY_WORKING_CARD"
+                onClick={() => {
+                  if (onResumeWorkingScene) {
+                    onResumeWorkingScene(
+                      currentlyWorkingScene.sceneId,
+                      currentlyWorkingScene.resumeAct
+                    );
+                  } else {
+                    onSelectScene(currentlyWorkingScene.sceneId);
+                  }
+                  onOpenChange(false);
+                }}
+                className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-stone-900/95 to-stone-900/90 border border-amber-400/60 hover:border-amber-300 text-left flex items-center justify-between gap-3 shadow-lg shadow-amber-500/10 cursor-pointer transition-all active:scale-98"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-200">
+                      🕒 Last Worked On
+                    </span>
+                    <span
+                      data-testid="HS_FIRESIDE_CURRENTLY_WORKING_STATUS"
+                      className="px-2 py-0.5 rounded-full bg-stone-800 border border-stone-700 text-[10px] font-mono font-bold text-emerald-300"
+                    >
+                      {currentlyWorkingScene.statusLabel}
+                    </span>
+                    <span className="text-[10px] font-mono font-semibold text-sky-300">
+                      {currentlyWorkingScene.resumeActLabel}
+                    </span>
+                  </div>
+                  <p className="text-sm font-serif font-semibold text-white truncate">
+                    {currentlyWorkingScene.sceneTitle}
+                  </p>
+                  <p
+                    data-testid="HS_FIRESIDE_CURRENTLY_WORKING_TIMESTAMP"
+                    className="text-[11px] font-mono text-stone-300 truncate"
+                  >
+                    {currentlyWorkingScene.partRoman} · Scene {currentlyWorkingScene.sceneNumber} ·{' '}
+                    <span className="text-amber-200">{currentlyWorkingScene.editedLabel}</span>
+                  </p>
                 </div>
-                <p className="text-sm font-serif font-semibold text-white truncate">
-                  {currentlyWorkingScene.sceneTitle}
-                </p>
-                <p
-                  data-testid="HS_FIRESIDE_CURRENTLY_WORKING_TIMESTAMP"
-                  className="text-[11px] font-mono text-stone-300 truncate"
+                <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-mono font-black text-xs shrink-0 shadow-sm">
+                  {currentlyWorkingScene.sceneId === activeSceneId ? 'Active ✓' : 'Resume →'}
+                </span>
+              </button>
+
+              {!currentlyWorkingScene.isUnfinished && currentlyWorkingScene.nextToTellScene && (
+                <button
+                  type="button"
+                  data-testid="HS_FIRESIDE_NEXT_TO_TELL_LINK"
+                  onClick={() => {
+                    onSelectScene(currentlyWorkingScene.nextToTellScene!.sceneId);
+                    onOpenChange(false);
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl bg-stone-900/75 hover:bg-stone-900 border border-emerald-500/30 hover:border-emerald-400/60 text-left flex items-center justify-between gap-2 text-[11px] font-mono text-emerald-300 cursor-pointer transition-colors"
                 >
-                  {currentlyWorkingScene.partRoman} · Scene {currentlyWorkingScene.sceneNumber} ·{' '}
-                  <span className="text-amber-200">{currentlyWorkingScene.editedLabel}</span>
-                </p>
-              </div>
-              <span className="px-3 py-1.5 rounded-xl bg-amber-400 text-stone-950 font-mono font-black text-xs shrink-0 shadow-sm">
-                {currentlyWorkingScene.sceneId === activeSceneId ? 'Active ✓' : 'Resume →'}
-              </span>
-            </button>
+                  <span className="truncate">
+                    Next to Tell:{' '}
+                    <strong className="text-stone-100">
+                      {currentlyWorkingScene.nextToTellScene.partRoman} ·{' '}
+                      {currentlyWorkingScene.nextToTellScene.sceneTitle}
+                    </strong>
+                  </span>
+                  <span className="text-emerald-400 font-bold shrink-0">Start →</span>
+                </button>
+              )}
+            </div>
           )}
 
           {memoirParts.map((part) => {
@@ -200,15 +231,18 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
                       ? rawScenesMap[scene.id] ?? (scene.promptId ? rawScenesMap[scene.promptId] : undefined)
                       : mem;
                     const editedLabel = formatMemoryUkEditedLabel(rawMem as Record<string, any> | undefined);
-                    const isWorkingTarget =
-                      Boolean(
-                        currentlyWorkingScene &&
-                          currentlyWorkingScene.sceneId === scene.id &&
-                          currentlyWorkingScene.isUnfinished
-                      );
+                    const hasTouchedActivity = hasAuthenticUserSceneActivity(
+                      rawMem as Record<string, any> | undefined
+                    );
+                    const compactStatusBadge = hasTouchedActivity
+                      ? resolveSceneCompactStatusBadge(rawMem as Record<string, any> | undefined)
+                      : null;
+                    const isLastWorkedTarget = Boolean(
+                      currentlyWorkingScene && currentlyWorkingScene.sceneId === scene.id
+                    );
                     const access = getSceneAccess(scene.id);
                     const isSelected = scene.id === activeSceneId;
-                    const isPublished = mem?.status === 'published';
+                    const isPublished = mem?.status === 'published' || rawMem?.status === 'published';
                     const completed = isSceneCompleted(mem);
 
                     return (
@@ -231,14 +265,20 @@ export const FiresideChapterSheet: React.FC<FiresideChapterSheetProps> = ({
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5 flex-wrap text-[10px] font-mono text-stone-400">
                             <span>Scene {scene.sceneNumber}</span>
-                            {isWorkingTarget && (
-                              <span className="text-amber-300 font-bold">• WORKING ON</span>
+                            {isLastWorkedTarget && (
+                              <span className="text-amber-300 font-bold">• LAST WORKED ON</span>
                             )}
-                            {isPublished && (
+                            {compactStatusBadge === 'IN CINEMA' && (
                               <span className="text-emerald-300 font-bold">• IN CINEMA</span>
                             )}
-                            {!isPublished && completed && (
+                            {compactStatusBadge === 'RECORDED' && (
+                              <span className="text-teal-300 font-bold">• RECORDED</span>
+                            )}
+                            {compactStatusBadge === 'WOVEN' && (
                               <span className="text-amber-300 font-bold">• WOVEN</span>
+                            )}
+                            {compactStatusBadge === 'DRAFT' && (
+                              <span className="text-stone-300 font-bold">• DRAFT</span>
                             )}
                             {access.isGrandfathered && (
                               <span className="text-sky-300 font-bold">• SAVED</span>

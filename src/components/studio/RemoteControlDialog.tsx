@@ -33,10 +33,13 @@ export function RemoteControlDialog({ open, onClose, sessionId }: RemoteControlD
   const [directorUrl, setDirectorUrl] = useState('');
 
   useEffect(() => {
-    // Prevent SSR hydration mismatch and dynamically build the absolute LAN IP for mobile
+    // Prevent SSR hydration mismatch; preserve window.location.origin on HTTPS staging/production (never hardcode :3000)
     if (typeof window !== 'undefined' && user?.uid) {
-      let baseOrigin = window.location.origin;
-      setRemoteUrl(`${window.location.protocol}//${window.location.hostname === 'localhost' ? '192.168.1.205' : window.location.hostname}:3000/interviewer/${sessionId}?hostId=${user.uid}`);
+      const baseOrigin =
+        window.location.hostname === 'localhost'
+          ? `${window.location.protocol}//192.168.1.205:${window.location.port || '3000'}`
+          : window.location.origin;
+      setRemoteUrl(`${baseOrigin}/interviewer/${sessionId}?hostId=${user.uid}`);
       setDirectorUrl(`${baseOrigin}/director?sessionId=${sessionId}&mode=guest_director`);
     }
   }, [sessionId, user?.uid]);
@@ -49,7 +52,8 @@ export function RemoteControlDialog({ open, onClose, sessionId }: RemoteControlD
         throw new Error('Failed to generate storyteller link.');
       }
       const { token } = await response.json();
-      const url = `${remoteUrl}?token=${token}`;
+      const separator = remoteUrl.includes('?') ? '&' : '?';
+      const url = `${remoteUrl}${separator}token=${token}`;
       setStorytellerUrl(url);
       toast.success('Storyteller link generated!', { description: 'You can now copy the link.' });
     } catch (error) {

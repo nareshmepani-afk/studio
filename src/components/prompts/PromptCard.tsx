@@ -65,6 +65,7 @@ export type PromptCardProps = {
   originBadgeLabel?: string | null;
   activeVisionLabel?: string | null;
   lastEditedLabel?: string | null;
+  activityStatusLabel?: string | null;
   isCurrentlyWorking?: boolean;
   onPlayReel?: () => void;
 };
@@ -165,6 +166,7 @@ export function PromptCard(props: PromptCardProps) {
     dateline,
     originBadgeLabel,
     lastEditedLabel,
+    activityStatusLabel,
     isCurrentlyWorking,
     onPlayReel,
   } = props;
@@ -410,17 +412,25 @@ export function PromptCard(props: PromptCardProps) {
               {promptSubtitle}
             </p>
           )}
-          {(lastEditedLabel || isCurrentlyWorking) && (
+          {(lastEditedLabel || isCurrentlyWorking || activityStatusLabel) && (
             <div
               data-testid={`prompt-card-edited-meta-${promptId}`}
-              className="mt-1 flex items-center gap-2 flex-wrap text-[11px] font-mono text-stone-400"
+              className="mt-1 flex items-center gap-1.5 flex-wrap text-[11px] font-mono text-stone-400"
             >
               {isCurrentlyWorking && (
                 <span
                   data-testid={`prompt-card-working-badge-${promptId}`}
                   className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/45 text-[10px] font-bold uppercase tracking-wider text-amber-300"
                 >
-                  ✍️ Working On
+                  🕒 Last Worked On
+                </span>
+              )}
+              {activityStatusLabel && (
+                <span
+                  data-testid={`prompt-card-activity-status-${promptId}`}
+                  className="px-2 py-0.5 rounded-full bg-stone-900/90 border border-white/10 text-[10px] font-bold text-emerald-300"
+                >
+                  {activityStatusLabel}
                 </span>
               )}
               {lastEditedLabel && (

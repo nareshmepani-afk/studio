@@ -111,6 +111,7 @@ import type { SceneAccessEvaluation } from '@/lib/curriculum/entitlements';
 import {
   formatMemoryUkEditedLabel,
   formatUkEditedTimestamp,
+  resolveSceneActivityStatusLabel,
   writeLastVisitedSceneAct,
 } from '@/utils/sceneActivityFormatter';
 
@@ -620,6 +621,9 @@ export function SingleCardPromptCarousel({
 
   // Synchronise selectedActTab when selectedActStage prop changes or when active spark/scene changes
   useEffect(() => {
+    if (selectedActStage && selectedActStage !== 1) {
+      setIsEditingScript(false);
+    }
     if (selectedActStage === 5) {
       setSelectedActTab('act5');
     } else if (selectedActStage === 4) {
@@ -645,6 +649,9 @@ export function SingleCardPromptCarousel({
     (tab: 'act1' | 'act2' | 'act3' | 'act4' | 'act5') => {
       setSelectedActTab(tab);
       setShowAct2SoftChoicePrompt(false);
+      if (tab !== 'act1') {
+        setIsEditingScript(false);
+      }
       const stageMap: Record<'act1' | 'act2' | 'act3' | 'act4' | 'act5', 1 | 2 | 3 | 4 | 5> = {
         act1: 1,
         act2: 2,
@@ -2494,16 +2501,16 @@ export function SingleCardPromptCarousel({
                       : formatMemoryUkEditedLabel(rawSourceMem);
                   if (!computedLabel) return null;
                   const statusPrefix = isPublishedInCinema
-                    ? '✓ Premiered'
+                    ? '🚀 In Cinema'
                     : hasSceneCompletedReel
                     ? '🎬 Recorded'
-                    : '✍️ Working on script';
+                    : resolveSceneActivityStatusLabel(rawSourceMem);
                   return (
                     <p
                       data-testid="carousel-card-edited-timestamp"
                       className="mt-0.5 text-[11px] font-mono text-stone-400 flex items-center gap-1.5 flex-wrap"
                     >
-                      <span className="text-amber-300/90">{statusPrefix}</span>
+                      <span className="text-amber-300/90 font-semibold">{statusPrefix}</span>
                       <span>·</span>
                       <span>{computedLabel}</span>
                     </p>

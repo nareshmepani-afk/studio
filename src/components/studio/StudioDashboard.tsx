@@ -24,6 +24,7 @@ import { stripScreenplayCues } from '@/lib/sanitizer';
 import {
   formatMemoryUkEditedLabel,
   resolveMemoryLastEditedMs,
+  resolveSceneActivityStatusLabel,
 } from '@/utils/sceneActivityFormatter';
 
 // Icons
@@ -249,7 +250,7 @@ export function StudioDashboard({
     return null;
   }, [chapters]);
 
-  // MW-447 (#1 & #2): Identify the narrator's most recently edited scene (unfinished priority)
+  // MW-447 / MW-449: Identify the narrator's most recently worked scene in pure chronological order + status badge
   const currentlyWorkingEntry = React.useMemo(() => {
     interface WorkingDashboardEntry {
       promptId: string;
@@ -259,9 +260,10 @@ export function StudioDashboard({
       title: string;
       editedMs: number;
       editedLabel: string;
+      statusLabel: string;
+      isPublished: boolean;
     }
-    let bestUnfinished: WorkingDashboardEntry | null = null;
-    let bestPublished: WorkingDashboardEntry | null = null;
+    let latestEntry: WorkingDashboardEntry | null = null;
 
     for (const chapter of chapters) {
       for (let idx = 0; idx < chapter.prompts.length; idx++) {
@@ -270,25 +272,24 @@ export function StudioDashboard({
         const editedMs = resolveMemoryLastEditedMs(cp.memory as any);
         const editedLabel = formatMemoryUkEditedLabel(cp.memory as any);
         if (!editedMs || !editedLabel) continue;
-        const entry: WorkingDashboardEntry = {
-          promptId: cp.id,
-          chapterId: chapter.id,
-          chapterTitle: chapter.title.split(':')[0] || chapter.title,
-          sceneNumber: idx + 1,
-          title: cp.title,
-          editedMs,
-          editedLabel,
-        };
-        if (cp.memory.status !== 'published') {
-          if (!bestUnfinished || editedMs > bestUnfinished.editedMs) {
-            bestUnfinished = entry;
-          }
-        } else if (!bestPublished || editedMs > bestPublished.editedMs) {
-          bestPublished = entry;
+        if (!latestEntry || editedMs > latestEntry.editedMs) {
+          latestEntry = {
+            promptId: cp.id,
+            chapterId: chapter.id,
+            chapterTitle: chapter.title.split(':')[0] || chapter.title,
+            sceneNumber: idx + 1,
+            title: cp.title,
+            editedMs,
+            editedLabel,
+            statusLabel: resolveSceneActivityStatusLabel(cp.memory as any),
+            isPublished:
+              cp.memory.status === 'published' ||
+              (cp.memory as any).currentStatus === 'published',
+          };
         }
       }
     }
-    return bestUnfinished || bestPublished;
+    return latestEntry;
   }, [chapters]);
 
     // GUEST AUTO-OPEN logic
@@ -555,7 +556,7 @@ export function StudioDashboard({
           )}
         </AnimatePresence>
 
-        {/* MW-447 (#1 & #2): Currently Working On Quick-Resume Card */}
+        {/* MW-448 (#1): Last Worked On Quick-Resume Card + subtle Next to Tell action when In Cinema */}
         {currentlyWorkingEntry && (
           <div
             data-testid="HS_STUDIO_CURRENTLY_WORKING_BANNER"
@@ -564,7 +565,10 @@ export function StudioDashboard({
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/45 text-[10px] font-mono font-bold uppercase tracking-widest text-amber-200">
-                  ✍️ Currently Working On
+                  🕒 Last Worked On
+                </span>
+                <span className="px-2.5 py-0.5 rounded-full bg-neutral-800 border border-white/15 text-[10px] font-mono font-bold text-emerald-300">
+                  {currentlyWorkingEntry.statusLabel}
                 </span>
                 <span className="text-xs font-mono text-stone-300">
                   {currentlyWorkingEntry.chapterTitle} · Scene {currentlyWorkingEntry.sceneNumber} ·{' '}
@@ -575,20 +579,33 @@ export function StudioDashboard({
                 {currentlyWorkingEntry.title}
               </h3>
             </div>
-            <Button
-              type="button"
-              data-testid="HS_STUDIO_RESUME_WORKING_BTN"
-              onClick={() =>
-                handleStartChapter(
-                  currentlyWorkingEntry.promptId,
-                  true,
-                  currentlyWorkingEntry.chapterId
-                )
-              }
-              className="rounded-full px-6 h-10 bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono font-black text-xs uppercase tracking-wider shrink-0 cursor-pointer"
-            >
-              Resume Scene <ArrowRight className="ml-2 h-3.5 w-3.5" />
-            </Button>
+            <div className="flex items-center gap-2.5 flex-wrap shrink-0">
+              {currentlyWorkingEntry.isPublished && recommendedPromptId && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  data-testid="HS_STUDIO_NEXT_TO_TELL_BTN"
+                  onClick={() => handleStartChapter(recommendedPromptId, false, '')}
+                  className="rounded-full px-4 h-10 border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 font-mono font-bold text-xs uppercase tracking-wider cursor-pointer"
+                >
+                  Next to Tell <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                </Button>
+              )}
+              <Button
+                type="button"
+                data-testid="HS_STUDIO_RESUME_WORKING_BTN"
+                onClick={() =>
+                  handleStartChapter(
+                    currentlyWorkingEntry.promptId,
+                    true,
+                    currentlyWorkingEntry.chapterId
+                  )
+                }
+                className="rounded-full px-6 h-10 bg-amber-400 hover:bg-amber-300 text-slate-950 font-mono font-black text-xs uppercase tracking-wider shrink-0 cursor-pointer"
+              >
+                Resume Scene <ArrowRight className="ml-2 h-3.5 w-3.5" />
+              </Button>
+            </div>
           </div>
         )}
 
@@ -657,6 +674,9 @@ export function StudioDashboard({
                             originBadgeLabel={cardMedia.originBadgeLabel}
                             activeVisionLabel={cp.memory?.activeVisionLabel || null}
                             lastEditedLabel={formatMemoryUkEditedLabel(cp.memory as any)}
+                            activityStatusLabel={
+                              cp.memory ? resolveSceneActivityStatusLabel(cp.memory as any) : null
+                            }
                             isCurrentlyWorking={currentlyWorkingEntry?.promptId === cp.id}
                             onPlayReel={
                               cardMedia.hasRecordedMedia

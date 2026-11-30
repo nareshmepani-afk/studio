@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Users, Video, Volume2, ShieldAlert } from 'lucide-react';
+import { toast } from 'sonner';
 import { TechScoutPortal } from './TechScoutPortal';
 import { useStudioState } from '@/hooks/studio/useStudioState';
 
@@ -60,22 +61,29 @@ export const StudioLobby: React.FC<StudioLobbyProps> = ({ onConfirm, isFlightSim
 
   const handleStationHover = (station: 'solo' | 'collaborative' | 'guest') => {
     if (station !== 'solo') {
-      // Pause immediately when hovering over secondary modalities
       handlePause();
     } else {
-      // Resume if they return to Solo Booth
       handleResume();
     }
   };
 
+  const handleV12ComingSoonNotice = (featureName: string) => {
+    handlePause();
+    toast.info(`${featureName} · Coming in V1.2`, {
+      description:
+        'Step into Solo Booth to record now — you can pair your smartphone as a wireless camera lens directly inside Solo Booth via QR code.',
+    });
+  };
+
   const handleSelectStation = (station: 'solo' | 'collaborative' | 'guest') => {
-    if (selectedStation === station) {
-      handlePause();
-      onConfirm(station);
-    } else {
-      setSelectedStation(station);
-      handlePause(); // Once manually clicked/focused, disable auto-roll
+    if (station !== 'solo') {
+      handleV12ComingSoonNotice(
+        station === 'collaborative' ? 'Collab Suite' : 'Remote Director'
+      );
+      return;
     }
+    handlePause();
+    onConfirm('solo');
   };
 
   const handleProceed = () => {
@@ -136,7 +144,7 @@ export const StudioLobby: React.FC<StudioLobbyProps> = ({ onConfirm, isFlightSim
           </div>
 
           <p className="text-xs text-white/50 leading-relaxed font-light mb-6 px-4 z-10">
-            A quiet space for solitary reflection. Use the aligned prompter system and capture your memory in absolute authenticity.
+            A quiet space for solitary reflection. Includes aligned teleprompter, studio optics, and built-in QR Wireless Phone Camera pairing.
           </p>
 
           {/* Radial SVG Countdown Indicator */}
@@ -201,91 +209,81 @@ export const StudioLobby: React.FC<StudioLobbyProps> = ({ onConfirm, isFlightSim
           )}
         </div>
 
-        {/* 2. COLLABORATIVE STAGE (The Ensemble) */}
+        {/* 2. COLLABORATIVE STAGE (Coming in V1.2 — Non-Trapping Preview) */}
         <div
+          data-testid="lobby-station-collab"
+          aria-disabled="true"
           onMouseEnter={() => !isFlightSimulator && handleStationHover('collaborative')}
           onClick={() => !isFlightSimulator && handleSelectStation('collaborative')}
-          className={`relative rounded-3xl p-6 border transition-all duration-700 overflow-hidden group flex flex-col items-center justify-between text-center ${
-            isFlightSimulator
-              ? 'opacity-35 grayscale pointer-events-none cursor-not-allowed bg-white/[0.01] border-white/5'
-              : selectedStation === 'collaborative'
-              ? 'bg-gradient-to-b from-cyan-500/10 via-slate-900/5 to-slate-950 border-cyan-500/40 shadow-[0_0_50px_rgba(6,182,212,0.15)] scale-[1.03] cursor-pointer'
-              : 'bg-white/[0.02] border-white/5 hover:border-cyan-500/20 hover:bg-white/[0.04] cursor-pointer'
-          }`}
+          className="relative rounded-3xl p-6 border transition-all duration-700 overflow-hidden group flex flex-col items-center justify-between text-center opacity-60 hover:opacity-80 bg-white/[0.015] border-white/10 cursor-pointer"
         >
           {/* Glowing Ambient Backdrop */}
-          <div className="absolute inset-0 bg-radial-gradient from-cyan-500/5 via-transparent to-transparent opacity-20 pointer-events-none group-hover:scale-125 transition-transform duration-1000" />
+          <div className="absolute inset-0 bg-radial-gradient from-cyan-500/5 via-transparent to-transparent opacity-20 pointer-events-none" />
           
           <div className="flex flex-col items-center z-10 mt-4 w-full">
-            <div className="w-16 h-16 rounded-full bg-cyan-950/40 border border-cyan-500/20 flex items-center justify-center mb-6 shadow-[0_0_20px_rgba(6,182,212,0.05)] group-hover:border-cyan-400/50 transition-all duration-500">
-              <Users className="w-6 h-6 text-cyan-400" />
+            <div className="w-16 h-16 rounded-full bg-cyan-950/40 border border-cyan-500/20 flex items-center justify-center mb-6 shadow-[0_0_20px_rgba(6,182,212,0.05)]">
+              <Users className="w-6 h-6 text-cyan-400/80" />
             </div>
 
             <div className="flex items-center justify-center gap-2 mb-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#06b6d4]" />
-              <h2 className="text-lg font-headline tracking-widest text-cyan-400 uppercase">COLLAB SUITE</h2>
+              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400/70" />
+              <h2 className="text-lg font-headline tracking-widest text-cyan-300 uppercase">COLLAB SUITE</h2>
             </div>
-            <span className="font-mono text-[9px] tracking-widest text-cyan-400/60 uppercase">Ensemble Session</span>
+            <span
+              data-testid="lobby-collab-v12-badge"
+              className="font-mono text-[9px] tracking-widest text-cyan-200 uppercase px-2.5 py-0.5 rounded-full border border-cyan-400/35 bg-cyan-950/50"
+            >
+              Coming in V1.2
+            </span>
 
             <p className="text-xs text-white/50 leading-relaxed font-light mt-6 mb-4 px-4">
-              A shared screen architecture. Invite co-narrators, merge video feeds, and sync peer-to-peer audio to paint group timelines.
+              Multi-narrator ensemble sessions arrive in V1.2. Need to use your phone as a camera right now? Pair it via QR code inside Solo Booth.
             </p>
           </div>
 
           <div className="w-full px-4 mb-4 z-10">
-            {isFlightSimulator ? (
-              <div className="text-[9px] font-mono text-zinc-400 border border-zinc-700/40 bg-zinc-900/60 py-1.5 rounded-xl uppercase tracking-wider">
-                🔒 Available in standard mode
-              </div>
-            ) : (
-              <div className="text-[9px] font-mono text-cyan-400/60 border border-cyan-500/10 bg-cyan-950/10 py-1.5 rounded-xl uppercase tracking-wider">
-                Dual-Weave Enabled
-              </div>
-            )}
+            <div className="text-[9px] font-mono text-zinc-300 border border-white/10 bg-zinc-900/70 py-1.5 rounded-xl uppercase tracking-wider">
+              Coming in V1.2 · Use QR Camera in Solo Booth
+            </div>
           </div>
         </div>
 
-        {/* 3. GUEST DIRECTOR (The Masterclass) */}
+        {/* 3. GUEST DIRECTOR (Coming in V1.2 — Non-Trapping Preview) */}
         <div
+          data-testid="lobby-station-director"
+          aria-disabled="true"
           onMouseEnter={() => !isFlightSimulator && handleStationHover('guest')}
           onClick={() => !isFlightSimulator && handleSelectStation('guest')}
-          className={`relative rounded-3xl p-6 border transition-all duration-700 overflow-hidden group flex flex-col items-center justify-between text-center ${
-            isFlightSimulator
-              ? 'opacity-35 grayscale pointer-events-none cursor-not-allowed bg-white/[0.01] border-white/5'
-              : selectedStation === 'guest'
-              ? 'bg-gradient-to-b from-amber-500/10 via-slate-900/5 to-slate-950 border-amber-500/40 shadow-[0_0_50px_rgba(245,158,11,0.15)] scale-[1.03] cursor-pointer'
-              : 'bg-white/[0.02] border-white/5 hover:border-amber-500/20 hover:bg-white/[0.04] cursor-pointer'
-          }`}
+          className="relative rounded-3xl p-6 border transition-all duration-700 overflow-hidden group flex flex-col items-center justify-between text-center opacity-60 hover:opacity-80 bg-white/[0.015] border-white/10 cursor-pointer"
         >
           {/* Glowing Ambient Backdrop */}
-          <div className="absolute inset-0 bg-radial-gradient from-amber-500/5 via-transparent to-transparent opacity-20 pointer-events-none group-hover:scale-125 transition-transform duration-1000" />
+          <div className="absolute inset-0 bg-radial-gradient from-amber-500/5 via-transparent to-transparent opacity-20 pointer-events-none" />
           
           <div className="flex flex-col items-center z-10 mt-4 w-full">
-            <div className="w-16 h-16 rounded-full bg-amber-950/40 border border-amber-500/20 flex items-center justify-center mb-6 shadow-[0_0_20px_rgba(245,158,11,0.05)] group-hover:border-amber-400/50 transition-all duration-500">
-              <Video className="w-6 h-6 text-amber-400" />
+            <div className="w-16 h-16 rounded-full bg-amber-950/40 border border-amber-500/20 flex items-center justify-center mb-6 shadow-[0_0_20px_rgba(245,158,11,0.05)]">
+              <Video className="w-6 h-6 text-amber-400/80" />
             </div>
 
             <div className="flex items-center justify-center gap-2 mb-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_6px_#f59e0b]" />
-              <h2 className="text-lg font-headline tracking-widest text-amber-400 uppercase">DIRECTOR CHAIR</h2>
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400/70" />
+              <h2 className="text-lg font-headline tracking-widest text-amber-300 uppercase">DIRECTOR CHAIR</h2>
             </div>
-            <span className="font-mono text-[9px] tracking-widest text-amber-400/60 uppercase">Remote Guidance</span>
+            <span
+              data-testid="lobby-director-v12-badge"
+              className="font-mono text-[9px] tracking-widest text-amber-200 uppercase px-2.5 py-0.5 rounded-full border border-amber-400/35 bg-amber-950/50"
+            >
+              Coming in V1.2
+            </span>
 
             <p className="text-xs text-white/50 leading-relaxed font-light mt-6 mb-4 px-4">
-              Step back and let a professional take the helm. A remote director manages your prompter speed, cues your takes, and directs your setup.
+              Live remote director cues and prompter pacing arrive in V1.2. Step into Solo Booth to record with built-in AI Vocal Coach &amp; Teleprompter.
             </p>
           </div>
 
           <div className="w-full px-4 mb-4 z-10">
-            {isFlightSimulator ? (
-              <div className="text-[9px] font-mono text-zinc-400 border border-zinc-700/40 bg-zinc-900/60 py-1.5 rounded-xl uppercase tracking-wider">
-                🔒 Available in standard mode
-              </div>
-            ) : (
-              <div className="text-[9px] font-mono text-amber-400/60 border border-amber-500/10 bg-amber-950/10 py-1.5 rounded-xl uppercase tracking-wider">
-                Perfect for Legacies
-              </div>
-            )}
+            <div className="text-[9px] font-mono text-zinc-300 border border-white/10 bg-zinc-900/70 py-1.5 rounded-xl uppercase tracking-wider">
+              Coming in V1.2 · Guided Solo Booth Ready
+            </div>
           </div>
         </div>
 

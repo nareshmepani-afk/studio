@@ -255,6 +255,7 @@ interface RoomProps {
     formRef?: React.RefObject<any>;
     onClearBackup?: () => void;
     onSelectRoom?: (room: 'solo' | 'collaborative' | 'guest') => void;
+    wirelessCameraModalRequest?: number;
     onTheaterToggle?: (isOpen: boolean) => void;
     onValidityChange?: (isValid: boolean, missing: string[]) => void;
 }
@@ -272,7 +273,7 @@ export default function SoloStage({
   currentStage, mentorActive, onToggleMentor, onClarityChange,
   onNext, onPrev, isComplete, charge, wordCount, highlightClarity,
   onboardingJustClosed, isUntouched, onActivity, formRef, onClearBackup,
-  onSelectRoom, onTheaterToggle, onValidityChange
+  onSelectRoom, wirelessCameraModalRequest, onTheaterToggle, onValidityChange
 }: RoomProps) {
   const [mounted, setMounted] = useState(false);
   const { user, syncStatus } = useAuth();
@@ -846,6 +847,12 @@ export default function SoloStage({
 
   // Wireless Camera/Lens setup state
   const [isCameraQRModalOpen, setIsCameraQRModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (wirelessCameraModalRequest && wirelessCameraModalRequest > 0) {
+      setIsCameraQRModalOpen(true);
+    }
+  }, [wirelessCameraModalRequest]);
   const [hostIP, setHostIP] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('studio_host_ip');
@@ -3685,44 +3692,34 @@ export default function SoloStage({
                               </p>
                             </div>
 
-                            <div 
-                              onClick={() => {
-                                toast.success("Switched to Collaboration Suite");
-                                onSelectRoom?.('collaborative');
-                              }}
+                            <div
+                              data-testid="solo-wireless-camera-tip-card"
+                              onClick={() => setIsCameraQRModalOpen(true)}
                               className="space-y-2 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 hover:border-sky-400/60 p-3.5 rounded-2xl mt-2 transition-all cursor-pointer group shadow-lg active:scale-98"
-                              title="Click to launch Collaboration Suite"
+                              title="Click to pair your smartphone as a wireless camera via QR code"
                             >
-                              <div className="flex items-center justify-between">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
                                 <span className="text-[9.5px] font-black text-sky-400 uppercase tracking-widest flex items-center gap-1.5 font-sans group-hover:text-sky-300">
-                                  🤝 Collaborative Tip
+                                  📱 Wireless Phone Camera
+                                </span>
+                                <span className="text-[8px] font-mono uppercase tracking-wider text-slate-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded-full">
+                                  Collab &amp; Director · V1.2
                                 </span>
                               </div>
                               <p className="text-[10px] text-sky-200/90 leading-relaxed font-medium font-sans">
-                                Struggling to adjust your camera lens in Solo Booth? Click below to invite a co-creator in <strong className="text-white underline decoration-sky-400">COLLAB SUITE</strong> or <strong className="text-white underline decoration-sky-400">GUEST DIRECTOR</strong> mode.
+                                Want a sharper lens or flexible framing inside Solo Booth? Scan a QR code to link your smartphone as a wireless studio camera while keeping your teleprompter here.
                               </p>
                               <div className="flex items-center gap-2 pt-1">
                                 <button
                                   type="button"
+                                  data-testid="HS_SOLO_OPEN_PHONE_QR_BTN"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    toast.success("Switched to Collaboration Suite");
-                                    onSelectRoom?.('collaborative');
+                                    setIsCameraQRModalOpen(true);
                                   }}
                                   className="text-[8.5px] font-black uppercase tracking-wider text-sky-950 bg-sky-400 hover:bg-sky-300 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 shadow-md cursor-pointer active:scale-95"
                                 >
-                                  Launch Collab Suite &rarr;
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    toast.success("Switched to Guest Director Mode");
-                                    onSelectRoom?.('guest');
-                                  }}
-                                  className="text-[8.5px] font-black uppercase tracking-wider text-sky-200 bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/30 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer active:scale-95"
-                                >
-                                  Guest Director &rarr;
+                                  Pair Phone Camera (QR) &rarr;
                                 </button>
                               </div>
                             </div>
@@ -3936,101 +3933,15 @@ export default function SoloStage({
                               Wireless Lens Connected
                             </span>
                           ) : (
-                            <Dialog open={isCameraQRModalOpen} onOpenChange={setIsCameraQRModalOpen}>
-                              <DialogTrigger asChild>
-                                <button data-tour="wireless-lens" className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 transition-all font-black text-[8px] uppercase tracking-wider rounded-lg flex items-center gap-1 cursor-pointer">
-                                  <Smartphone className="w-2.5 h-2.5" />
-                                  <span>Use Phone as Camera</span>
-                                </button>
-                              </DialogTrigger>
-                              <DialogContent className="sm:max-w-md bg-zinc-950 border-white/10 text-white">
-                                <DialogHeader>
-                                  <DialogTitle className="font-headline text-lg uppercase tracking-wide text-white">
-                                    Wireless Lens Bridge
-                                  </DialogTitle>
-                                  <DialogDescription className="text-zinc-400 text-xs">
-                                    Scan this QR code with your mobile device to link your smartphone as a premium wireless camera lens.
-                                  </DialogDescription>
-                                </DialogHeader>
-
-                                {typeof window !== 'undefined' && (
-                                  window.location.hostname === 'localhost' ||
-                                  window.location.hostname === '127.0.0.1' ||
-                                  window.location.hostname.startsWith('192.168.') ||
-                                  window.location.hostname.startsWith('10.') ||
-                                  window.location.hostname.startsWith('172.')
-                                ) && (
-                                  <div className="space-y-1 bg-white/5 p-3.5 rounded-xl border border-white/10 my-1 animate-fadeIn">
-                                    <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest block mb-1">
-                                      Local IP Address / Hostname
-                                    </label>
-                                    <input 
-                                      type="text" 
-                                      value={hostIP}
-                                      onChange={(e) => setHostIP(e.target.value)}
-                                      className="w-full bg-black/50 border border-white/10 text-white rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-emerald-500/50"
-                                      placeholder="e.g. 192.168.1.50"
-                                    />
-                                    <p className="text-[9px] text-zinc-500 leading-relaxed mt-1">
-                                      Change <span className="text-zinc-300 font-bold">"localhost"</span> to your computer's local LAN IP (e.g. 192.168.x.x) so your phone can locate this computer over Wi-Fi.
-                                    </p>
-                                  </div>
-                                )}
-
-                                <div className="flex flex-col items-center justify-center p-6 bg-white/5 rounded-2xl border border-white/10 gap-4 my-1">
-                                  <div className="relative p-3 bg-white rounded-xl">
-                                    {cameraPairingUrl ? (
-                                      <QRCodeCanvas value={cameraPairingUrl} size={200} level="H" includeMargin={false} className="rounded" />
-                                    ) : (
-                                      <div className="w-[200px] h-[200px] flex items-center justify-center text-zinc-800">
-                                        <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-                                      </div>
-                                    )}
-                                  </div>
-
-                                  <div className="w-full flex flex-col items-center gap-2">
-                                    <div className="flex items-center gap-2">
-                                      <span className={cn(
-                                        "w-2 h-2 rounded-full",
-                                        isWirelessLinked
-                                          ? "bg-emerald-500 animate-pulse"
-                                          : "bg-zinc-600"
-                                      )} />
-                                      <span className="text-[10px] font-black uppercase tracking-widest text-zinc-300">
-                                        {isWirelessLinked ? 'WIRELESS FEED SYNCD' : 'WAITING FOR SOURCE STREAM'}
-                                      </span>
-                                    </div>
-                                    <div className="text-[9px] leading-relaxed text-amber-400 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl text-center mt-1 w-full font-medium">
-                                      <strong>⚠️ SSL Certificate Warning:</strong> Local WebRTC camera access requires HTTPS. If your phone blocks the connection, tap <strong>"Advanced" ➔ "Proceed"</strong> (or visit <span className="underline font-mono">https://{hostIP || '192.168.x.x'}:3000</span> first to accept the local dev certificate).
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center justify-between text-zinc-500 text-[9px] tracking-widest uppercase border-t border-white/5 pt-4">
-                                  <div className="flex items-center gap-1.5">
-                                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500/40" />
-                                    <span>Secure WebRTC stream</span>
-                                  </div>
-                                  <button
-                                    onClick={() => {
-                                      if (cameraPairingUrl) {
-                                        navigator.clipboard.writeText(cameraPairingUrl);
-                                        toast.success("Wireless Lens URL copied to clipboard!");
-                                      }
-                                    }}
-                                    className="text-[9px] font-black text-sky-400 hover:text-sky-300 transition-colors uppercase tracking-wider cursor-pointer bg-transparent border-0 outline-none"
-                                  >
-                                    Copy Link
-                                  </button>
-                                </div>
-
-                                <DialogFooter className="mt-2">
-                                  <Button variant="outline" onClick={() => setIsCameraQRModalOpen(false)} className="bg-white/5 border-white/10 hover:bg-white/10 hover:text-white text-zinc-300 text-xs">
-                                    Close
-                                  </Button>
-                                </DialogFooter>
-                              </DialogContent>
-                            </Dialog>
+                            <button
+                              type="button"
+                              data-tour="wireless-lens"
+                              onClick={() => setIsCameraQRModalOpen(true)}
+                              className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 transition-all font-black text-[8px] uppercase tracking-wider rounded-lg flex items-center gap-1 cursor-pointer"
+                            >
+                              <Smartphone className="w-2.5 h-2.5" />
+                              <span>Use Phone as Camera</span>
+                            </button>
                           )}
                         </div>
                       </div>
@@ -4385,102 +4296,14 @@ export default function SoloStage({
                            </div>
                          </div>
                        ) : (
-                         <Dialog open={isCameraQRModalOpen} onOpenChange={setIsCameraQRModalOpen}>
-                           <DialogTrigger asChild>
-                             <button
-                               className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 border border-emerald-500/30 text-slate-950 transition-all font-black text-[9px] uppercase tracking-widest rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.1)]"
-                             >
-                               <Smartphone className="w-3.5 h-3.5" />
-                               <span>Use Phone as Camera</span>
-                             </button>
-                           </DialogTrigger>
-                           <DialogContent className="sm:max-w-md bg-zinc-950 border-white/10 text-white">
-                             <DialogHeader>
-                               <DialogTitle className="font-headline text-lg uppercase tracking-wide text-white">
-                                 Wireless Lens Bridge
-                               </DialogTitle>
-                               <DialogDescription className="text-zinc-400 text-xs">
-                                 Scan this QR code with your mobile device to link your smartphone as a premium wireless camera lens.
-                               </DialogDescription>
-                             </DialogHeader>
-
-                             {typeof window !== 'undefined' && (
-                               window.location.hostname === 'localhost' ||
-                               window.location.hostname === '127.0.0.1' ||
-                               window.location.hostname.startsWith('192.168.') ||
-                               window.location.hostname.startsWith('10.') ||
-                               window.location.hostname.startsWith('172.')
-                             ) && (
-                               <div className="space-y-1 bg-white/5 p-3.5 rounded-xl border border-white/10 my-1 animate-fadeIn">
-                                 <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest block mb-1">
-                                   Local IP Address / Hostname
-                                 </label>
-                                 <input 
-                                   type="text" 
-                                   value={hostIP}
-                                   onChange={(e) => setHostIP(e.target.value)}
-                                   className="w-full bg-black/50 border border-white/10 text-white rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-emerald-500/50"
-                                   placeholder="e.g. 192.168.1.50"
-                                 />
-                                 <p className="text-[9px] text-zinc-500 leading-relaxed mt-1">
-                                   Change <span className="text-zinc-300 font-bold">"localhost"</span> to your computer's local LAN IP (e.g. 192.168.x.x) so your phone can locate this computer over Wi-Fi.
-                                 </p>
-                               </div>
-                             )}
-
-                             <div className="flex flex-col items-center justify-center p-6 bg-white/5 rounded-2xl border border-white/10 gap-4 my-1">
-                               <div className="relative p-3 bg-white rounded-xl">
-                                 {cameraPairingUrl ? (
-                                   <QRCodeCanvas value={cameraPairingUrl} size={200} level="H" includeMargin={false} className="rounded" />
-                                 ) : (
-                                   <div className="w-[200px] h-[200px] flex items-center justify-center text-zinc-800">
-                                     <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
-                                   </div>
-                                 )}
-                               </div>
-
-                               <div className="w-full flex flex-col items-center gap-2">
-                                 <div className="flex items-center gap-2">
-                                   <span className={cn(
-                                     "w-2 h-2 rounded-full",
-                                     isWirelessLinked
-                                       ? "bg-emerald-500 animate-pulse"
-                                       : "bg-zinc-600"
-                                   )} />
-                                   <span className="text-[10px] font-black uppercase tracking-widest text-zinc-300">
-                                     {isWirelessLinked ? 'WIRELESS FEED SYNCD' : 'WAITING FOR SOURCE STREAM'}
-                                   </span>
-                                 </div>
-                                 <div className="text-[9px] leading-relaxed text-amber-400 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl text-center mt-1 w-full font-medium">
-                                   <strong>⚠️ SSL Certificate Warning:</strong> Local WebRTC camera access requires HTTPS. If your phone blocks the connection, tap <strong>"Advanced" ➔ "Proceed"</strong> (or visit <span className="underline font-mono">https://{hostIP || '192.168.x.x'}:3000</span> first to accept the local dev certificate).
-                                 </div>
-                               </div>
-                             </div>
-
-                             <div className="flex items-center justify-between text-zinc-500 text-[9px] tracking-widest uppercase border-t border-white/5 pt-4">
-                               <div className="flex items-center gap-1.5">
-                                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500/40" />
-                                 <span>Secure WebRTC stream</span>
-                               </div>
-                               <button
-                                 onClick={() => {
-                                   if (cameraPairingUrl) {
-                                     navigator.clipboard.writeText(cameraPairingUrl);
-                                     toast.success("Wireless Lens URL copied to clipboard!");
-                                   }
-                                 }}
-                                 className="text-[9px] font-black text-sky-400 hover:text-sky-300 transition-colors uppercase tracking-wider cursor-pointer bg-transparent border-0 outline-none"
-                               >
-                                 Copy Link
-                               </button>
-                             </div>
-                             <DialogFooter className="mt-2">
-                               <Button variant="outline" onClick={() => setIsCameraQRModalOpen(false)} className="bg-white/5 border-white/10 hover:bg-white/10 hover:text-white text-zinc-300 text-xs">
-                                 Close
-                               </Button>
-                             </DialogFooter>
-                           </DialogContent>
-                         </Dialog>
+                         <button
+                           type="button"
+                           onClick={() => setIsCameraQRModalOpen(true)}
+                           className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 border border-emerald-500/30 text-slate-950 transition-all font-black text-[9px] uppercase tracking-widest rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.1)]"
+                         >
+                           <Smartphone className="w-3.5 h-3.5" />
+                           <span>Use Phone as Camera</span>
+                         </button>
                        )}
                      </div>
 
@@ -7747,6 +7570,118 @@ export default function SoloStage({
           />
         )}
       </AnimatePresence>
+
+      {/* Canonical Wireless Lens Bridge QR Modal (MW-448 Option a: Always mounted so bottom bar & Solo Booth triggers open at 0ms) */}
+      <Dialog open={isCameraQRModalOpen} onOpenChange={setIsCameraQRModalOpen}>
+        <DialogContent
+          data-testid="solo-wireless-camera-qr-modal"
+          className="sm:max-w-md bg-zinc-950 border-white/10 text-white"
+        >
+          <DialogHeader>
+            <DialogTitle className="font-headline text-lg uppercase tracking-wide text-white">
+              Wireless Lens Bridge
+            </DialogTitle>
+            <DialogDescription className="text-zinc-400 text-xs">
+              Scan this QR code with your mobile device to link your smartphone as a wireless studio camera inside Solo Booth.
+            </DialogDescription>
+          </DialogHeader>
+
+          {typeof window !== 'undefined' &&
+            (window.location.hostname === 'localhost' ||
+              window.location.hostname === '127.0.0.1' ||
+              window.location.hostname.startsWith('192.168.') ||
+              window.location.hostname.startsWith('10.') ||
+              window.location.hostname.startsWith('172.')) && (
+              <div className="space-y-1 bg-white/5 p-3.5 rounded-xl border border-white/10 my-1 animate-fadeIn">
+                <label className="text-[9px] font-black text-zinc-400 uppercase tracking-widest block mb-1">
+                  Local IP Address / Hostname
+                </label>
+                <input
+                  type="text"
+                  value={hostIP}
+                  onChange={(e) => setHostIP(e.target.value)}
+                  className="w-full bg-black/50 border border-white/10 text-white rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:border-emerald-500/50"
+                  placeholder="e.g. 192.168.1.50"
+                />
+                <p className="text-[9px] text-zinc-500 leading-relaxed mt-1">
+                  Change <span className="text-zinc-300 font-bold">&quot;localhost&quot;</span> to your computer&apos;s local LAN IP (e.g. 192.168.x.x) so your phone can locate this computer over Wi-Fi.
+                </p>
+              </div>
+            )}
+
+          <div className="flex flex-col items-center justify-center p-6 bg-white/5 rounded-2xl border border-white/10 gap-4 my-1">
+            <div className="relative p-3 bg-white rounded-xl">
+              {cameraPairingUrl ? (
+                <QRCodeCanvas
+                  value={cameraPairingUrl}
+                  size={200}
+                  level="H"
+                  includeMargin={false}
+                  className="rounded"
+                />
+              ) : (
+                <div className="w-[200px] h-[200px] flex items-center justify-center text-zinc-800">
+                  <Loader2 className="w-8 h-8 animate-spin text-emerald-500" />
+                </div>
+              )}
+            </div>
+
+            <div className="w-full flex flex-col items-center gap-2">
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn(
+                    'w-2 h-2 rounded-full',
+                    isWirelessLinked ? 'bg-emerald-500 animate-pulse' : 'bg-zinc-600'
+                  )}
+                />
+                <span className="text-[10px] font-black uppercase tracking-widest text-zinc-300">
+                  {isWirelessLinked ? 'WIRELESS FEED SYNCHRONISED' : 'WAITING FOR SOURCE STREAM'}
+                </span>
+              </div>
+              {typeof window !== 'undefined' &&
+                (window.location.hostname === 'localhost' ||
+                  window.location.hostname === '127.0.0.1' ||
+                  window.location.hostname.startsWith('192.168.') ||
+                  window.location.hostname.startsWith('10.') ||
+                  window.location.hostname.startsWith('172.')) && (
+                  <div className="text-[9px] leading-relaxed text-amber-400 bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl text-center mt-1 w-full font-medium">
+                    <strong>⚠️ SSL Certificate Warning:</strong> Local WebRTC camera access requires HTTPS. If your phone blocks the connection, tap <strong>&quot;Advanced&quot; ➔ &quot;Proceed&quot;</strong>.
+                  </div>
+                )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between text-zinc-500 text-[9px] tracking-widest uppercase border-t border-white/5 pt-4">
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500/40" />
+              <span>Secure WebRTC stream</span>
+            </div>
+            <button
+              type="button"
+              data-testid="solo-wireless-camera-copy-link-btn"
+              onClick={() => {
+                if (cameraPairingUrl) {
+                  navigator.clipboard.writeText(cameraPairingUrl);
+                  toast.success('Wireless Lens URL copied to clipboard!');
+                }
+              }}
+              className="text-[9px] font-black text-sky-400 hover:text-sky-300 transition-colors uppercase tracking-wider cursor-pointer bg-transparent border-0 outline-none"
+            >
+              Copy Link
+            </button>
+          </div>
+
+          <DialogFooter className="mt-2">
+            <Button
+              variant="outline"
+              onClick={() => setIsCameraQRModalOpen(false)}
+              className="bg-white/5 border-white/10 hover:bg-white/10 hover:text-white text-zinc-300 text-xs"
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Theatrical Video Selection Room Modal (MW-106) */}
       <VideoSelectionRoomModal

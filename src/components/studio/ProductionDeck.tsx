@@ -12,12 +12,10 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import dynamic from 'next/dynamic';
 import PerspectiveWrapper from './PerspectiveWrapper';
 import { MemoryForm, ACT_TITLES } from './MemoryForm';
 import SoloStage from './SoloStage';
 import { StudioLobby } from './StudioLobby';
-const CollaborativeStage = dynamic(() => import('./CollaborativeStage'), { ssr: false });
 import { InstrumentSelection } from './InstrumentSelection';
 import { ProductionRail, PRODUCTION_ACTS } from './ProductionRail';
 import { resolveMemoryMilestones, isActMilestoneCompleted } from '@/lib/curriculum/milestoneTruth';
@@ -74,14 +72,9 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
     onClose
 }, ref) => {
     const searchParams = useSearchParams();
-    const urlMode = searchParams.get('mode');
-    const urlRoom = searchParams.get('room');
-    const [activeRoom, setActiveRoom] = useState<'solo' | 'collaborative' | 'guest'>(
-        urlRoom === 'solo' ? 'solo' :
-            urlRoom === 'collaborative' ? 'collaborative' :
-                urlMode === 'guest' ? 'guest' :
-                    urlMode === 'collaborative' ? 'collaborative' : 'solo'
-    );
+    // MW-448 Option (a) V1 Safeguard: Keep SoloStage authoritative across Acts I–V; secondary Collab/Director modes arrive in V1.2
+    const [activeRoom, setActiveRoom] = useState<'solo' | 'collaborative' | 'guest'>('solo');
+    const [wirelessCameraModalRequest, setWirelessCameraModalRequest] = useState(0);
     const [isRailRetracted, setIsRailRetracted] = useState(false);
     const [hasUnsavedTake, setHasUnsavedTake] = useState(false);
 
@@ -864,49 +857,56 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
         setTimeout(() => setIsSnapActive(false), 500);
     };
 
+    const handleOpenWirelessCamera = useCallback(() => {
+        setLobbyConfirmed(true);
+        setActiveRoom('solo');
+        if (currentStage !== 2) {
+            toast.info('Phone Camera (QR) · Act III', {
+                description:
+                    'Collab Suite arrives in V1.2. In Act III (Record), tap Phone Camera (QR) inside Solo Booth to pair your smartphone lens.',
+            });
+            return;
+        }
+        setWirelessCameraModalRequest((prev) => prev + 1);
+    }, [currentStage]);
+
     const renderRoom = () => {
         const currentPrompt = currentGroup?.prompts.find(p => p.id === memoryData?.promptId);
         const isUntouched = memoryData?.description === currentPrompt?.description;
 
-        switch (activeRoom) {
-            case 'solo':
-                return (
-                    <SoloStage
-                        onTheaterToggle={setIsTheaterActive}
-                        formRef={formRef}
-                        data={memoryData}
-                        update={handleUpdate}
-                        modality={modality}
-                        setModality={setModality}
-                        onClarityChange={setHotClarity}
-                        onWordCountChange={setWordCount}
-                        currentStage={currentStage}
-                        mentorActive={mentorModeActive}
-                        onToggleMentor={toggleMentor}
-                        onNext={handleNextAct}
-                        onPrev={handlePrevAct}
-                        isComplete={isActComplete}
-                        charge={currentStage === 0 ? hotClarity : totalCharge}
-                        wordCount={wordCount}
-                        highlightClarity={highlightClarity}
-                        onboardingJustClosed={onboardingJustClosed}
-                        isUntouched={isUntouched}
-                        onActivity={resetIdleTimer}
-                        onClearBackup={checkUnsavedTake}
-                        onValidityChange={handleValidityChange}
-                        onSelectRoom={(room) => {
-                            setLobbyConfirmed(true);
-                            setActiveRoom(room);
-                        }}
-                    />
-                );
-            case 'collaborative':
-                return <CollaborativeStage data={memoryData} update={handleUpdate} modality={modality} setModality={setModality} />;
-            case 'guest':
-                return <CollaborativeStage data={memoryData} update={handleUpdate} mode="guest" modality={modality} setModality={setModality} />;
-            default:
-                return <div>Select a production mode to begin.</div>;
-        }
+        // MW-448 Option (a) V1 Safeguard: SoloStage is strictly authoritative across all 5 Acts (0–4)
+        // so formRef.flush(), 5-Vision SelectionDeck, OpticsPrivacyShield, takes[], Act IV Cut, and Act V Premiere never unmount.
+        return (
+            <SoloStage
+                onTheaterToggle={setIsTheaterActive}
+                formRef={formRef}
+                data={memoryData}
+                update={handleUpdate}
+                modality={modality}
+                setModality={setModality}
+                onClarityChange={setHotClarity}
+                onWordCountChange={setWordCount}
+                currentStage={currentStage}
+                mentorActive={mentorModeActive}
+                onToggleMentor={toggleMentor}
+                onNext={handleNextAct}
+                onPrev={handlePrevAct}
+                isComplete={isActComplete}
+                charge={currentStage === 0 ? hotClarity : totalCharge}
+                wordCount={wordCount}
+                highlightClarity={highlightClarity}
+                onboardingJustClosed={onboardingJustClosed}
+                isUntouched={isUntouched}
+                onActivity={resetIdleTimer}
+                onClearBackup={checkUnsavedTake}
+                onValidityChange={handleValidityChange}
+                wirelessCameraModalRequest={wirelessCameraModalRequest}
+                onSelectRoom={() => {
+                    setLobbyConfirmed(true);
+                    setActiveRoom('solo');
+                }}
+            />
+        );
     };
 
 
@@ -1752,9 +1752,9 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
                                {currentStage === 2 && !lobbyConfirmed && !hasUnsavedTake && !memoryData?.videoUrl && !isRehearsalFlight ? (
                                    <StudioLobby
                                        isFlightSimulator={isRehearsalFlight}
-                                       onConfirm={(mode) => {
+                                       onConfirm={() => {
                                            setLobbyConfirmed(true);
-                                           setActiveRoom(mode);
+                                           setActiveRoom('solo');
                                        }}
                                    />
                                ) : (
@@ -1798,10 +1798,11 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
                                 isProductionLocked={!!isProductionLocked}
                                 isTheaterOpen={isTheaterActive}
                                 activeRoom={activeRoom}
-                                onSelectRoom={(room) => {
+                                onSelectRoom={() => {
                                   setLobbyConfirmed(true);
-                                  setActiveRoom(room);
+                                  setActiveRoom('solo');
                                 }}
+                                onOpenWirelessCamera={handleOpenWirelessCamera}
                                 isLobbyConfirmed={isRehearsalFlight || Boolean(memoryData?.videoUrl) ? true : lobbyConfirmed}
                                 hasExistingVideo={Boolean(memoryData?.videoUrl)}
                             />

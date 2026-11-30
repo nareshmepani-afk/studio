@@ -37,6 +37,7 @@ interface ProductionControlBarProps {
   isTheaterOpen?: boolean;
   activeRoom?: 'solo' | 'collaborative' | 'guest';
   onSelectRoom?: (room: 'solo' | 'collaborative' | 'guest') => void;
+  onOpenWirelessCamera?: () => void;
   isLobbyConfirmed?: boolean;
   hasExistingVideo?: boolean;
 }
@@ -104,6 +105,7 @@ export const ProductionControlBar: React.FC<ProductionControlBarProps> = ({
   isTheaterOpen = false,
   activeRoom = 'solo',
   onSelectRoom,
+  onOpenWirelessCamera,
   isLobbyConfirmed = true,
   hasExistingVideo = false
 }) => {
@@ -529,38 +531,67 @@ export const ProductionControlBar: React.FC<ProductionControlBarProps> = ({
               <button
                 type="button"
                 data-hotspot-id="HS_STAGE_CONTROL_MODE_COLLAB_BTN"
-                onClick={() => onSelectRoom?.('collaborative')}
+                onClick={() => {
+                  if (onOpenWirelessCamera) {
+                    onOpenWirelessCamera();
+                    return;
+                  }
+                  onSelectRoom?.('collaborative');
+                }}
                 className={cn(
                   "px-2 sm:px-3 py-1 rounded-full text-[9px] sm:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer border whitespace-nowrap",
-                  activeRoom === 'collaborative'
+                  currentStage === 2 && onOpenWirelessCamera
+                    ? "text-sky-300 hover:text-white bg-sky-500/10 hover:bg-sky-500/20 border-sky-400/35"
+                    : activeRoom === 'collaborative' && !onOpenWirelessCamera
                     ? "bg-cyan-400 text-slate-950 border-cyan-400 font-black shadow-md scale-105"
-                    : "text-slate-400 hover:text-white hover:bg-white/5 border-transparent"
+                    : "text-slate-400/75 hover:text-slate-200 hover:bg-white/5 border-transparent"
                 )}
-                title="Collaborative Mode: Mobile prompter & co-creation"
+                title={
+                  currentStage === 2
+                    ? "Pair your smartphone as a wireless camera inside Solo Booth (QR)"
+                    : "Collab Suite arrives in V1.2 — use Phone Camera (QR) in Act III"
+                }
               >
                 <Users className="w-3 h-3" />
                 <span>
-                  <span className="hidden md:inline">{getActModeLabel('collaborative', currentStage)}</span>
-                  <span className="inline md:hidden">{getActModeLabel('collaborative', currentStage, true)}</span>
+                  {onOpenWirelessCamera ? (
+                    currentStage === 2 ? (
+                      <>
+                        <span className="hidden md:inline">📱 Phone Camera (QR)</span>
+                        <span className="inline md:hidden">Phone QR</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="hidden md:inline">👥 Collab Suite · Coming in V1.2</span>
+                        <span className="inline md:hidden">Collab · V1.2</span>
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <span className="hidden md:inline">{getActModeLabel('collaborative', currentStage)}</span>
+                      <span className="inline md:hidden">{getActModeLabel('collaborative', currentStage, true)}</span>
+                    </>
+                  )}
                 </span>
               </button>
 
               <button
                 type="button"
                 data-hotspot-id="HS_STAGE_CONTROL_MODE_GUEST_DIR_BTN"
-                onClick={() => onSelectRoom?.('guest')}
-                className={cn(
-                  "px-2 sm:px-3 py-1 rounded-full text-[9px] sm:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer border whitespace-nowrap",
-                  activeRoom === 'guest'
-                    ? "bg-amber-400 text-slate-950 border-amber-400 font-black shadow-md scale-105"
-                    : "text-slate-400 hover:text-white hover:bg-white/5 border-transparent"
-                )}
-                title="Guest Director Mode: Remote camera & prompter control"
+                aria-disabled="true"
+                onClick={() => {
+                  toast.info('Remote Director · Coming in V1.2', {
+                    description:
+                      'Live remote director guidance arrives in V1.2. Staying inside Solo Booth so your script, teleprompter, and privacy shield stay active.',
+                  });
+                }}
+                className="px-2 sm:px-3 py-1 rounded-full text-[9px] sm:text-[9.5px] font-mono font-bold uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer border border-transparent text-slate-400/70 hover:text-amber-200 hover:bg-white/5 whitespace-nowrap"
+                title="Remote Director Mode · Coming in V1.2"
               >
                 <Video className="w-3 h-3" />
                 <span>
-                  <span className="hidden md:inline">{getActModeLabel('guest', currentStage)}</span>
-                  <span className="inline md:hidden">{getActModeLabel('guest', currentStage, true)}</span>
+                  <span className="hidden md:inline">🎬 Remote Director · Coming in V1.2</span>
+                  <span className="inline md:hidden">Director · V1.2</span>
                 </span>
               </button>
             </div>
