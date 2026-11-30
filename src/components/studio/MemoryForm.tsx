@@ -603,6 +603,25 @@ export const MemoryForm = React.forwardRef<any, MemoryFormProps>(({
     );
   }, [canonicalSceneId, data, description]);
 
+  const [isFolioCollapsed, setIsFolioCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('mw_folio_spine_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleFolioCollapse = useCallback(() => {
+    setIsFolioCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('mw_folio_spine_collapsed', next ? '1' : '0');
+      } catch {}
+      return next;
+    });
+  }, []);
+
   const [scriptBlocks, setScriptBlocks] = useState<ScriptBlock[]>(data?.scriptBlocks || []);
   
   // Poster State
@@ -1780,7 +1799,13 @@ export const MemoryForm = React.forwardRef<any, MemoryFormProps>(({
 
 
   return (
-    <div className="relative w-full min-w-0 z-10 px-2 sm:px-4 xl:px-8 pb-24 pt-2 sm:pt-4 md:pr-14 lg:pr-64 overflow-visible">
+    <div
+      data-testid="memory-form-workstation-shell"
+      className={cn(
+        'relative w-full min-w-0 z-10 pl-2 sm:pl-4 xl:pl-8 pr-2 sm:pr-4 pb-24 pt-2 sm:pt-4 overflow-visible transition-[padding] duration-300',
+        isFolioCollapsed ? 'md:pr-16 lg:pr-20' : 'md:pr-16 lg:pr-[17.5rem]'
+      )}
+    >
     <LayoutGroup>
       <div className="w-full min-w-0 relative">
         {/* --- PERSISTENT PRODUCTION HEADER (Sole Authority: Top Chrome) --- */}
@@ -3941,6 +3966,8 @@ export const MemoryForm = React.forwardRef<any, MemoryFormProps>(({
         scenes={folioScenes}
         activeSceneId={canonicalSceneId}
         onSelectScene={handleSelectScene}
+        collapsed={isFolioCollapsed}
+        onToggleCollapse={handleToggleFolioCollapse}
       />
     </div>
   );

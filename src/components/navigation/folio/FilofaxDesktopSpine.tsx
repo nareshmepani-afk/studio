@@ -12,7 +12,7 @@
  */
 
 import React, { useEffect, useRef } from 'react';
-import { BookOpen, CheckCircle2, Circle, Disc, Bookmark } from 'lucide-react';
+import { BookOpen, CheckCircle2, Circle, Disc, Bookmark, ChevronRight, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   type FolioSceneToken,
@@ -28,6 +28,8 @@ export interface FilofaxDesktopSpineProps {
   scenes: FolioSceneToken[];
   activeSceneId: string;
   onSelectScene: (sceneId: string) => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
   className?: string;
   dataTestId?: string;
 }
@@ -36,6 +38,8 @@ export function FilofaxDesktopSpine({
   scenes,
   activeSceneId,
   onSelectScene,
+  collapsed = false,
+  onToggleCollapse,
   className,
   dataTestId = 'folio-filofax-desktop-spine',
 }: FilofaxDesktopSpineProps) {
@@ -55,13 +59,14 @@ export function FilofaxDesktopSpine({
   return (
     <aside
       data-testid={dataTestId}
+      data-collapsed={collapsed ? 'true' : 'false'}
       aria-label="Story structure folio spine"
       className={cn(
-        // Hidden on mobile (<768px), adaptive w-14 on tablet, w-64 on desktop
+        // Hidden on mobile (<768px), adaptive w-14 on tablet (or when collapsed), w-64 on desktop when expanded
         'hidden md:flex flex-col',
         'fixed top-20 right-0 bottom-24 z-30',
         'transition-all duration-300 ease-in-out',
-        'w-14 lg:w-64',
+        collapsed ? 'w-14' : 'w-14 lg:w-64',
         'shrink-0',
         // Safeguard 4: Overflow-visible parent to prevent clipping protruding active tabs
         'overflow-visible',
@@ -77,18 +82,43 @@ export function FilofaxDesktopSpine({
         )}
       >
         {/* Header Hallmark */}
-        <div className="p-3 border-b border-stone-800/80 flex items-center gap-2.5 overflow-hidden shrink-0">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
-            <BookOpen className="w-4 h-4 text-amber-400" />
+        <div
+          className={cn(
+            'p-3 border-b border-stone-800/80 flex items-center overflow-hidden shrink-0',
+            collapsed ? 'justify-center' : 'justify-between gap-2'
+          )}
+        >
+          <div className={cn('flex items-center gap-2.5 min-w-0', collapsed && 'lg:hidden')}>
+            <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4 text-amber-400" />
+            </div>
+            {!collapsed && (
+              <div className="hidden lg:flex flex-col truncate">
+                <span className={cn(FOLIO_TYPOGRAPHY.METADATA_PILL, 'text-amber-400')}>
+                  HEIRLOOM FOLIO
+                </span>
+                <span className="text-xs text-stone-400 font-serif truncate">
+                  Master Story Structure
+                </span>
+              </div>
+            )}
           </div>
-          <div className="hidden lg:flex flex-col truncate">
-            <span className={cn(FOLIO_TYPOGRAPHY.METADATA_PILL, 'text-amber-400')}>
-              HEIRLOOM FOLIO
-            </span>
-            <span className="text-xs text-stone-400 font-serif truncate">
-              Master Story Structure
-            </span>
-          </div>
+          {onToggleCollapse && (
+            <button
+              type="button"
+              data-testid="folio-desktop-collapse-toggle"
+              onClick={onToggleCollapse}
+              title={collapsed ? 'Expand Heirloom Folio' : 'Minimise Heirloom Folio to icon rail'}
+              aria-label={collapsed ? 'Expand Heirloom Folio' : 'Minimise Heirloom Folio'}
+              className="hidden lg:inline-flex items-center justify-center w-7 h-7 rounded-lg bg-stone-900/80 hover:bg-amber-500/15 border border-stone-800 hover:border-amber-500/40 text-stone-400 hover:text-amber-300 transition-colors shrink-0 cursor-pointer"
+            >
+              {collapsed ? (
+                <ChevronLeft className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4" />
+              )}
+            </button>
+          )}
         </div>
 
         {/* Scrollable Scene Index Spine */}
@@ -112,7 +142,7 @@ export function FilofaxDesktopSpine({
 
             return (
               <React.Fragment key={scene.id}>
-                {isFirstSceneOfPart && (
+                {isFirstSceneOfPart && !collapsed && (
                   <div
                     className={cn(
                       'pt-3 pb-1 px-1 border-t border-stone-800/60 first:border-t-0',
@@ -171,12 +201,18 @@ export function FilofaxDesktopSpine({
                     )}
                   </div>
 
-                  {/* Tablet Micro-Spine Label (768px-1023px): Roman Numeral */}
-                  <span className="lg:hidden text-xs font-mono font-bold text-stone-300 group-hover:text-amber-200">
+                  {/* Tablet / Collapsed Micro-Spine Label: Roman Numeral */}
+                  <span
+                    className={cn(
+                      collapsed ? 'inline' : 'lg:hidden',
+                      'text-xs font-mono font-bold text-stone-300 group-hover:text-amber-200'
+                    )}
+                  >
                     {romanScene}
                   </span>
 
-                  {/* Desktop Full Ledger Label (>=1024px): Arabic Scene Number & Title */}
+                  {/* Desktop Full Ledger Label (>=1024px when expanded): Arabic Scene Number & Title */}
+                  {!collapsed && (
                   <div className="hidden lg:flex flex-col flex-1 truncate">
                     <div className="flex items-center gap-1.5">
                       <span
@@ -211,6 +247,7 @@ export function FilofaxDesktopSpine({
                       )}
                     </div>
                   </div>
+                  )}
                 </button>
               </React.Fragment>
             );

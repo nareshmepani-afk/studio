@@ -1,5 +1,7 @@
 import { render, fireEvent, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import SoloStage from '../SoloStage';
 import React from 'react';
 import { Memory } from '@/types';
@@ -650,6 +652,39 @@ describe('SoloStage Calibration Panels Test', () => {
     expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('max');
     fireEvent.click(scaleBtn);
     expect(scaleBtn.getAttribute('data-prompter-scale')).toBe('mini');
+  });
+
+  it('MW-454: keeps Tech Scout Confirm Alignment / Just Roll Camera sticky & scrollable inside bounded StageArea on scaled laptop heights', () => {
+    const formRef = React.createRef<any>();
+    render(
+      <SoloStage
+        data={initialMemory}
+        update={mockUpdate}
+        currentStage={2}
+        mentorActive={true}
+        formRef={formRef}
+      />
+    );
+
+    const scrollBody = screen.getByTestId('tech-scout-scroll-body');
+    const stickyActions = screen.getByTestId('tech-scout-sticky-actions');
+    expect(scrollBody.className).toContain('overflow-y-auto');
+    expect(stickyActions.className).toContain('shrink-0');
+    expect(screen.getByText('Confirm Alignment')).toBeInTheDocument();
+    expect(screen.getByText('Just Roll Camera')).toBeInTheDocument();
+
+    const soloSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/studio/SoloStage.tsx'),
+      'utf8'
+    );
+    expect(soloSrc).not.toContain("height: isTechScoutMinimised ? '56px' : '530px'");
+    expect(soloSrc).not.toContain('StudioSurfaceSwitcher');
+
+    const lobbySrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/studio/StudioLobby.tsx'),
+      'utf8'
+    );
+    expect(lobbySrc).toContain('overflow-y-auto');
   });
 });
 

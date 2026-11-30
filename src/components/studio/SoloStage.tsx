@@ -53,7 +53,6 @@ import DirectorsNotepad from './DirectorsNotepad';
 import { MentorshipHotspot } from './MentorshipHotspot';
 import { generateDirectorsNotepad } from '@/actions/aiWeaver';
 import { ProductionControlBar } from './ProductionControlBar';
-import { StudioSurfaceSwitcher } from './StudioSurfaceSwitcher';
 import { resolvePublicAppUrl } from '@/config/environment';
 import CinemaStageSwitch from './CinemaStageSwitch';
 import { Memory, FusionManifest, PremiereMode } from '@/types';
@@ -3324,7 +3323,7 @@ export default function SoloStage({
     return (
     <div className={cn(
       "w-full min-w-0 max-w-full xl:max-w-screen-2xl mx-auto pb-8 transition-all duration-1000",
-      showCinemaMonitor ? "h-[calc(100vh-180px)]" : ""
+      showCinemaMonitor ? "h-[calc(100dvh-210px)] min-h-[440px]" : ""
     )}>
       {/* PERSISTENCE MANTLE: Keep MemoryForm mounted for flush stability; never hide SelectionDeck when fresh drafts await selection */}
       <div className={cn("w-full h-full", showCinemaMonitor ? "hidden" : "block")}>
@@ -3366,12 +3365,12 @@ export default function SoloStage({
     );
   };
   const renderRecording = () => (
-    <div className={cn("w-full min-h-full flex flex-col items-center justify-start my-auto relative pb-2 transition-colors duration-1000", (isTableReadActive || captureModality === 'raw') ? "bg-[#030303]" : "")}>
+    <div className={cn("w-full min-h-full flex flex-col items-center justify-start my-auto relative pb-2 h-full transition-colors duration-1000", (isTableReadActive || captureModality === 'raw') ? "bg-[#030303]" : "")}>
        <div 
          ref={videoContainerRef}
          className={cn(
            "w-full max-w-[96vw] 2xl:max-w-[1720px] relative overflow-hidden transition-all duration-1000",
-           !(isTableReadActive || captureModality === 'raw') ? "h-[calc(100vh-176px)] min-h-[540px] max-h-[820px]" : "h-[calc(100vh-220px)] min-h-[480px] max-h-[720px]",
+           !(isTableReadActive || captureModality === 'raw') ? "h-full min-h-[460px] max-h-[820px]" : "h-full min-h-[440px] max-h-[720px]",
            isRecording ? 'ring-2 ring-rose-500/50 shadow-[0_0_120px_rgba(244,63,94,0.3)] scale-[1.01]' : 'shadow-2xl',
            (isTableReadActive || captureModality === 'raw') ? "bg-[#030303] border-sky-500/20" : "bg-black border border-white/10 rounded-[2.5rem] shadow-[0_0_100px_rgba(0,0,0,0.8)]",
            isRehearsing && "ring-2 ring-amber-500/50 border-amber-500/30"
@@ -3386,16 +3385,6 @@ export default function SoloStage({
           {mounted && captureModality === 'raw' && (
             <div className="absolute top-6 right-8 z-[35] bg-black/60 backdrop-blur-md border border-white/10 px-4 py-1.5 rounded-full font-mono text-[9px] uppercase tracking-[0.2em] text-white/40 pointer-events-none select-none">
               MODE: UNTETHERED AUDIO-VISUAL CAPTURE
-            </div>
-          )}
-          {mounted && !isMuted && !isTableReadActive && (
-            <div className="absolute top-6 right-8 z-[36]">
-              <StudioSurfaceSwitcher
-                currentSurface="soundstage"
-                currentSceneId={data?.id || data?.promptId}
-                actStage={productionStage + 1}
-                isRecording={isRecording}
-              />
             </div>
           )}
           <video 
@@ -3541,7 +3530,7 @@ export default function SoloStage({
                 data-blueprint="DirectorsHUD"
                 data-tour="directors-hud"
                 className={cn(
-                  "absolute z-30 pointer-events-auto",
+                  "absolute z-30 max-h-[calc(100%-60px)] flex flex-col justify-start pointer-events-auto",
                   !techAlignmentConfirmed 
                     ? "left-6 xl:left-12 top-12" 
                     : "left-10 top-10"
@@ -3577,7 +3566,7 @@ export default function SoloStage({
                   }}
                   style={{ touchAction: 'none' }}
                   className={cn(
-                    "bg-zinc-950/90 backdrop-blur-3xl border border-white/15 p-5 shadow-2xl flex flex-col justify-between hover:bg-zinc-900/95 transition-colors duration-700 select-none cursor-grab active:cursor-grabbing max-h-[calc(100vh-140px)] overflow-y-auto custom-scrollbar",
+                    "bg-zinc-950/90 backdrop-blur-3xl border border-white/15 p-4 xl:p-5 shadow-2xl flex flex-col justify-between hover:bg-zinc-900/95 transition-colors duration-700 select-none cursor-grab active:cursor-grabbing max-h-full min-h-0 overflow-y-auto custom-scrollbar",
                     isDirectorMinimised && "p-3 px-4 flex-row items-center justify-between overflow-hidden"
                   )}
                 >
@@ -3840,10 +3829,10 @@ export default function SoloStage({
                 <div className="absolute inset-0 bg-black/5 pointer-events-none z-[34] animate-fade-in" />
               )}
               <div className={cn(
-                "absolute z-[35] transition-all duration-500",
+                "absolute z-[35] top-12 max-h-[calc(100%-60px)] flex flex-col justify-start pointer-events-auto transition-all duration-500",
                 isTechScoutMinimised 
-                  ? "left-[40%] top-12 -translate-x-1/2 pointer-events-auto" 
-                  : "left-1/2 top-12 -translate-x-1/2 pointer-events-auto",
+                  ? "left-[40%] -translate-x-1/2" 
+                  : "left-1/2 -translate-x-1/2",
                 isFocusModeActive && "opacity-50 blur-[0.5px] pointer-events-none"
               )}>
                 <motion.div 
@@ -3854,20 +3843,20 @@ export default function SoloStage({
                   initial={{ 
                     scale: 0.9, 
                     opacity: 0,
-                    height: isTechScoutMinimised ? '56px' : '530px',
+                    height: isTechScoutMinimised ? '56px' : 'auto',
                     width: isTechScoutMinimised ? '200px' : '448px'
                   }}
                   animate={{ 
                     scale: 1, 
                     opacity: 1,
-                    height: isTechScoutMinimised ? '56px' : '530px',
+                    height: isTechScoutMinimised ? '56px' : 'auto',
                     width: isTechScoutMinimised ? '200px' : '448px',
                     borderRadius: isTechScoutMinimised ? '9999px' : '2.5rem'
                   }}
                 style={{ touchAction: 'none' }}
                 className={cn(
-                  "flex flex-col items-center bg-slate-900/75 backdrop-blur-2xl border border-white/10 shadow-[0_0_80px_rgba(0,0,0,0.6)] pointer-events-auto cursor-grab active:cursor-grabbing select-none",
-                  isTechScoutMinimised ? "p-3 px-4 flex-row justify-between w-[200px]" : "max-w-md text-center px-8 pt-3 pb-8"
+                  "flex flex-col items-center bg-slate-900/85 backdrop-blur-2xl border border-white/10 shadow-[0_0_80px_rgba(0,0,0,0.6)] pointer-events-auto cursor-grab active:cursor-grabbing select-none max-h-full min-h-0 overflow-hidden",
+                  isTechScoutMinimised ? "p-3 px-4 flex-row justify-between w-[200px]" : "max-w-[calc(100vw-2rem)] sm:max-w-md text-center px-6 pt-2.5 pb-4"
                 )}
                 onClick={(e) => e.stopPropagation()}
               >
@@ -3888,8 +3877,8 @@ export default function SoloStage({
                 ) : (
                   <>
                     {/* Drag Grip Indicator Handle */}
-                    <div className="w-full flex items-center justify-between border-b border-white/5 pb-2 mb-4 shrink-0">
-                      <div className="w-8 h-8" /> {/* spacer */}
+                    <div className="w-full flex items-center justify-between border-b border-white/5 pb-1.5 mb-2.5 shrink-0">
+                      <div className="w-8 h-6" /> {/* spacer */}
                       <div className="w-12 h-1 rounded-full bg-white/10 hover:bg-white/20 transition-colors" />
                       <button 
                         onClick={(e) => {
@@ -3903,16 +3892,20 @@ export default function SoloStage({
                       </button>
                     </div>
 
-                    <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-3 shadow-[0_0_20px_rgba(16,185,129,0.15)] animate-pulse">
-                      <Sparkles className="w-6 h-6 text-emerald-400" />
+                    <div
+                      data-testid="tech-scout-scroll-body"
+                      className="w-full flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col items-center px-0.5"
+                    >
+                    <div className="w-9 h-9 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center mb-2 shrink-0 shadow-[0_0_20px_rgba(16,185,129,0.15)] animate-pulse">
+                      <Sparkles className="w-4 h-4 text-emerald-400" />
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[9px] font-black uppercase tracking-[0.2em] text-emerald-400 mb-2">
+                    <span className="px-3 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-[9px] font-black uppercase tracking-[0.2em] text-emerald-400 mb-1.5 shrink-0">
                       ACT III • CAPTURE BOOTH
                     </span>
-                    <h3 className="font-headline text-base font-bold text-white uppercase tracking-widest mb-1">Director's Tech Scout</h3>
-                    <p className="text-[9px] text-white/50 uppercase tracking-widest mb-6 font-mono">Act III Camera, Lighting & Sound Check</p>
+                    <h3 className="font-headline text-base font-bold text-white uppercase tracking-widest mb-0.5 shrink-0">Director's Tech Scout</h3>
+                    <p className="text-[9px] text-white/50 uppercase tracking-widest mb-3 font-mono shrink-0">Act III Camera, Lighting & Sound Check</p>
 
-                    <div className="w-full space-y-3.5 mb-8 text-left">
+                    <div className="w-full space-y-2.5 mb-3 text-left">
                       {/* Item 1: Camera Check */}
                       <div className="flex flex-col gap-2 p-3 bg-white/5 border border-white/5 rounded-2xl">
                         <div className="flex items-center justify-between">
@@ -4053,11 +4046,12 @@ export default function SoloStage({
                       </div>
                     </div>
 
-                    <p className="text-[10px] text-white/50 leading-relaxed mb-8 italic">
+                    <p className="text-[10px] text-white/50 leading-relaxed mb-2 italic">
                       Take a moment to verify your framing, lighting, and background in full view. Click below once you are satisfied with the setup.
                     </p>
+                    </div>
 
-                    <div className="flex gap-4 w-full relative">
+                    <div data-testid="tech-scout-sticky-actions" className="flex gap-3 w-full relative shrink-0 pt-2.5 border-t border-white/10">
                       <MentorshipHotspot 
                         number={2} 
                         label="Calibrate Teleprompter Speed & Alignment" 
@@ -4078,7 +4072,7 @@ export default function SoloStage({
                           });
                         }}
                         title="Confirm setup & engage prompter guide/interview questions"
-                        className="flex-grow flex-1 py-4 bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition-all text-slate-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-[0_0_30px_rgba(16,185,129,0.3)] cursor-pointer"
+                        className="flex-grow flex-1 py-3 bg-emerald-500 hover:bg-emerald-600 active:scale-95 transition-all text-slate-950 font-black text-xs uppercase tracking-widest rounded-2xl shadow-[0_0_30px_rgba(16,185,129,0.3)] cursor-pointer"
                       >
                         Confirm Alignment
                       </button>
@@ -4091,7 +4085,7 @@ export default function SoloStage({
                           });
                         }}
                         title="Record untethered, script-free raw camera capture"
-                        className="flex-grow flex-1 py-4 bg-transparent border border-white/20 hover:border-white/40 hover:bg-white/5 active:scale-95 transition-all text-white font-black text-xs uppercase tracking-widest rounded-2xl cursor-pointer"
+                        className="flex-grow flex-1 py-3 bg-transparent border border-white/20 hover:border-white/40 hover:bg-white/5 active:scale-95 transition-all text-white font-black text-xs uppercase tracking-widest rounded-2xl cursor-pointer"
                       >
                         Just Roll Camera
                       </button>
@@ -4105,7 +4099,7 @@ export default function SoloStage({
 
           {/* Floating 'Camera Control Deck' calibration overlay */}
           {mounted && !isMuted && !techAlignmentConfirmed && !isTableReadActive && (
-            <div className={cn("absolute right-6 xl:right-12 top-12 z-[35] pointer-events-auto transition-all duration-500", isFocusModeActive && "opacity-50 blur-[0.5px] pointer-events-none")}>
+            <div className={cn("absolute right-6 xl:right-12 top-12 max-h-[calc(100%-60px)] z-[35] flex flex-col justify-start pointer-events-auto transition-all duration-500", isFocusModeActive && "opacity-50 blur-[0.5px] pointer-events-none")}>
                <motion.div
                  drag
                  dragConstraints={videoContainerRef}
@@ -4128,8 +4122,8 @@ export default function SoloStage({
                  }}
                  style={{ touchAction: 'none' }}
                  className={cn(
-                   "flex flex-col bg-slate-900/75 backdrop-blur-2xl border border-white/10 shadow-2xl cursor-grab active:cursor-grabbing select-none",
-                   isOpticsMinimised ? "p-3 px-4 flex-row items-center justify-between w-[200px]" : "w-72 p-6 space-y-4 max-h-[78vh] overflow-y-auto"
+                   "flex flex-col bg-slate-900/80 backdrop-blur-2xl border border-white/10 shadow-2xl cursor-grab active:cursor-grabbing select-none",
+                   isOpticsMinimised ? "p-3 px-4 flex-row items-center justify-between w-[200px]" : "w-72 p-5 space-y-3.5 max-h-full min-h-0 overflow-y-auto custom-scrollbar"
                  )}
                >
                  {isOpticsMinimised ? (

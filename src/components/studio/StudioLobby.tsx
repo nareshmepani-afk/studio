@@ -95,7 +95,7 @@ export const StudioLobby: React.FC<StudioLobbyProps> = ({ onConfirm, isFlightSim
   const filmLeaderNumber = Math.max(1, Math.ceil(timeLeft));
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-8 bg-gradient-to-b from-slate-950 via-[#04040a] to-slate-950 w-full">
+    <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col items-center justify-start xl:justify-center p-4 sm:p-8 pb-20 bg-gradient-to-b from-slate-950 via-[#04040a] to-slate-950 w-full">
       
       {/* Title Header */}
       <div className="text-center max-w-2xl mb-8 select-none">

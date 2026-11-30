@@ -75,8 +75,10 @@ export const FOLIO_LAYOUT = {
   MICRO_SPINE_WIDTH: 'w-14',
   /** Safeguard 2: Full Desktop Spine width (>= 1024px) */
   FULL_SPINE_WIDTH: 'w-64',
-  /** Master workstation in-flow container padding */
-  WORKSTATION_CONTAINER_PADDING: 'lg:pr-64',
+  /** Master workstation in-flow container padding (never pair with xl:px-* shorthand which clobbers pr-*) */
+  WORKSTATION_CONTAINER_PADDING: 'md:pr-16 lg:pr-[17.5rem]',
+  /** Workstation right padding when desktop Folio is collapsed to w-14 micro-spine */
+  WORKSTATION_COLLAPSED_PADDING: 'md:pr-16 lg:pr-20',
   /** Minimum touch target size per Rule 26 */
   MIN_TOUCH_TARGET: 'min-h-[48px] min-w-[48px]',
 } as const;

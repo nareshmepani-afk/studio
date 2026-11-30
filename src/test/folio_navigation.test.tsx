@@ -11,6 +11,8 @@
  */
 
 import React from 'react';
+import fs from 'node:fs';
+import path from 'node:path';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import {
@@ -318,5 +320,54 @@ describe('HeirloomFolioSpine Master Orchestrator', () => {
     // Open drawer via mobile ribbon dial trigger
     fireEvent.click(screen.getByTestId('folio-thumb-ribbon-dial'));
     expect(screen.getByTestId('folio-chapter-drawer')).toBeInTheDocument();
+  });
+});
+
+describe('MW-453: Desktop Scriptorium Clearance & Collapsible Heirloom Folio Shield', () => {
+  it('supports collapsing FilofaxDesktopSpine into w-14 micro-spine via folio-desktop-collapse-toggle', () => {
+    const handleToggle = vi.fn();
+    const { rerender } = render(
+      <FilofaxDesktopSpine
+        scenes={mockScenes}
+        activeSceneId="scene-1"
+        onSelectScene={vi.fn()}
+        collapsed={false}
+        onToggleCollapse={handleToggle}
+      />
+    );
+
+    const spine = screen.getByTestId('folio-filofax-desktop-spine');
+    expect(spine.getAttribute('data-collapsed')).toBe('false');
+    expect(spine.className).toContain('lg:w-64');
+
+    const toggleBtn = screen.getByTestId('folio-desktop-collapse-toggle');
+    fireEvent.click(toggleBtn);
+    expect(handleToggle).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <FilofaxDesktopSpine
+        scenes={mockScenes}
+        activeSceneId="scene-1"
+        onSelectScene={vi.fn()}
+        collapsed={true}
+        onToggleCollapse={handleToggle}
+      />
+    );
+
+    expect(spine.getAttribute('data-collapsed')).toBe('true');
+    expect(spine.className).toContain('w-14');
+    expect(spine.className).not.toContain('lg:w-64');
+  });
+
+  it('prevents xl:px-* shorthand from clobbering lg:pr-* clearance on MemoryForm workstation shell', () => {
+    const memoryFormSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/studio/MemoryForm.tsx'),
+      'utf8'
+    );
+    expect(memoryFormSrc).toContain('memory-form-workstation-shell');
+    expect(memoryFormSrc).toContain('pl-2 sm:pl-4 xl:pl-8');
+    expect(memoryFormSrc).toContain('md:pr-16 lg:pr-[17.5rem]');
+    expect(memoryFormSrc).toContain('md:pr-16 lg:pr-20');
+    expect(memoryFormSrc).not.toContain('xl:px-8 pb-24 pt-2 sm:pt-4 md:pr-14 lg:pr-64');
   });
 });
