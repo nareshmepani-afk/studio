@@ -848,11 +848,17 @@ export default function SoloStage({
   // Wireless Camera/Lens setup state
   const [isCameraQRModalOpen, setIsCameraQRModalOpen] = useState(false);
 
+  const openWirelessCameraQRModal = useCallback(() => {
+    // Ensure Desktop QR Bridge is unmuted so `solo-remote-${id}-host` is online on PeerJS before mobile scans
+    unmuteOptics();
+    setIsCameraQRModalOpen(true);
+  }, [unmuteOptics]);
+
   useEffect(() => {
     if (wirelessCameraModalRequest && wirelessCameraModalRequest > 0) {
-      setIsCameraQRModalOpen(true);
+      openWirelessCameraQRModal();
     }
-  }, [wirelessCameraModalRequest]);
+  }, [wirelessCameraModalRequest, openWirelessCameraQRModal]);
   const [hostIP, setHostIP] = useState(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('studio_host_ip');
@@ -3694,7 +3700,7 @@ export default function SoloStage({
 
                             <div
                               data-testid="solo-wireless-camera-tip-card"
-                              onClick={() => setIsCameraQRModalOpen(true)}
+                              onClick={openWirelessCameraQRModal}
                               className="space-y-2 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 hover:border-sky-400/60 p-3.5 rounded-2xl mt-2 transition-all cursor-pointer group shadow-lg active:scale-98"
                               title="Click to pair your smartphone as a wireless camera via QR code"
                             >
@@ -3715,7 +3721,7 @@ export default function SoloStage({
                                   data-testid="HS_SOLO_OPEN_PHONE_QR_BTN"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setIsCameraQRModalOpen(true);
+                                    openWirelessCameraQRModal();
                                   }}
                                   className="text-[8.5px] font-black uppercase tracking-wider text-sky-950 bg-sky-400 hover:bg-sky-300 px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 shadow-md cursor-pointer active:scale-95"
                                 >
@@ -3936,7 +3942,7 @@ export default function SoloStage({
                             <button
                               type="button"
                               data-tour="wireless-lens"
-                              onClick={() => setIsCameraQRModalOpen(true)}
+                              onClick={openWirelessCameraQRModal}
                               className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 transition-all font-black text-[8px] uppercase tracking-wider rounded-lg flex items-center gap-1 cursor-pointer"
                             >
                               <Smartphone className="w-2.5 h-2.5" />
@@ -4298,7 +4304,7 @@ export default function SoloStage({
                        ) : (
                          <button
                            type="button"
-                           onClick={() => setIsCameraQRModalOpen(true)}
+                           onClick={openWirelessCameraQRModal}
                            className="w-full py-2 bg-emerald-500 hover:bg-emerald-600 border border-emerald-500/30 text-slate-950 transition-all font-black text-[9px] uppercase tracking-widest rounded-xl flex items-center justify-center gap-1.5 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.1)]"
                          >
                            <Smartphone className="w-3.5 h-3.5" />

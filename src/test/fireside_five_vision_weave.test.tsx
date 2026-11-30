@@ -258,9 +258,25 @@ describe('MW-446: Fireside Act II 5-Vision Sync Pill Strip + 1-Tap Crown Weave +
     );
 
     expect(generateDraftOptions).not.toHaveBeenCalled();
-    expect(document.querySelector('[data-testid="fireside-visions-synced-badge"]')?.textContent).toContain(
-      '5 Visions Ready'
+    const syncedBadge = document.querySelector(
+      '[data-testid="fireside-visions-synced-badge"]'
+    ) as HTMLElement;
+    expect(syncedBadge?.textContent).toContain('5 Visions Ready');
+    expect(syncedBadge?.className).toContain('whitespace-nowrap');
+
+    const weaveTrigger = document.querySelector(
+      '[data-testid="HS_FIRESIDE_WEAVE_STORY_BTN"]'
+    ) as HTMLElement;
+    expect(weaveTrigger?.className).toContain('whitespace-nowrap');
+
+    const helperCue = document.querySelector(
+      '[data-testid="fireside-weave-helper-cue"]'
+    ) as HTMLElement;
+    const actHeaderSpan = Array.from(helperCue.querySelectorAll('span')).find((el) =>
+      el.textContent?.includes('Act II: Weave')
     );
+    expect(actHeaderSpan?.className).toContain('whitespace-nowrap');
+
     expect(document.querySelector('[data-testid="HS_FIRESIDE_VISION_PILL_original"]')).toBeTruthy();
     expect(document.querySelector('[data-testid="HS_FIRESIDE_VISION_PILL_soul"]')).toBeTruthy();
     expect(document.querySelector('[data-testid="HS_FIRESIDE_VISION_PILL_sensory"]')).toBeTruthy();
