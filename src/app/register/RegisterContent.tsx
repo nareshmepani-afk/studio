@@ -24,12 +24,18 @@ import { extractUnboxingVoucherCode } from '@/lib/prelaunch-shared';
 export default function RegisterContent() {
   const searchParams = useSearchParams();
   const redirect = searchParams.get('redirect') || searchParams.get('redirectTo') || '';
+  const voucherCode = extractUnboxingVoucherCode(redirect);
+  const initialName = searchParams.get('name') || '';
+  const initialEmail = searchParams.get('email') || '';
 
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState(() => initialName);
+  const [email, setEmail] = useState(() => initialEmail);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
+  const [voucherTierLabel, setVoucherTierLabel] = useState<string | null>(null);
+  const nameTouchedRef = useRef(false);
+  const emailTouchedRef = useRef(false);
   const { register, loading: authLoading } = useAuth();
 
   const isStagingBypassAllowed = typeof window !== 'undefined' && (
@@ -58,6 +64,53 @@ export default function RegisterContent() {
   useEffect(() => {
     setHasMounted(true);
   }, []);
+
+  // Decision 3/4: Fetch voucher details to pre-fill editable Name & Email when arriving with /unboxing/MW-...
+  useEffect(() => {
+    if (!voucherCode) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const res = await fetch('/api/gift/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: voucherCode }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || !data?.valid) return;
+
+        if (data.tier === 'generational_vault') {
+          setVoucherTierLabel('Generational Heirloom Vault');
+        } else if (data.tier === 'director') {
+          setVoucherTierLabel("Milestone Director's Edition");
+        }
+
+        if (data.recipientName && !nameTouchedRef.current) {
+          setName((prev) => prev || data.recipientName);
+        }
+        if (data.recipientEmail && !emailTouchedRef.current) {
+          setEmail((prev) => prev || data.recipientEmail);
+        }
+      } catch {
+        // Non-blocking lookup; manual entry always works
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [voucherCode]);
+
+  const loginSwitchHref = (() => {
+    if (!redirect) return '/login';
+    const params = new URLSearchParams();
+    params.set('redirect', redirect);
+    if (name.trim()) params.set('name', name.trim());
+    if (email.trim()) params.set('email', email.trim());
+    return `/login?${params.toString()}`;
+  })();
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -180,9 +233,11 @@ export default function RegisterContent() {
                 <div className="inline-flex justify-center items-center mb-4 p-3 bg-primary/10 rounded-2xl border border-primary/20 shadow-lg shadow-primary/5">
                   <UserPlus className="h-8 w-8 text-primary" />
                 </div>
-                <h1 className="font-headline text-3xl font-bold tracking-tight text-white mb-2">Stage Registration</h1>
+                <h1 className="font-headline text-3xl font-bold tracking-tight text-white mb-2">
+                  {voucherCode ? 'Claim Your Heirloom Gift' : 'Stage Registration'}
+                </h1>
                 <div className="flex items-center justify-center gap-2 text-white/50 text-sm">
-                  <span>Activate your 6-month Host Pass</span>
+                  <span>{voucherCode ? 'Create your Studio login to activate your pass' : 'Activate your 6-month Host Pass'}</span>
                   <TooltipProvider>
                     <Tooltip delayDuration={300}>
                       <TooltipTrigger asChild>
@@ -196,6 +251,26 @@ export default function RegisterContent() {
                     </Tooltip>
                   </TooltipProvider>
                 </div>
+                {voucherCode && (
+                  <div className="mt-4 space-y-2.5">
+                    <div
+                      data-testid="AUTH_CLAIMING_VOUCHER_BADGE"
+                      className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-mono font-semibold"
+                    >
+                      <span>🎁 Claiming {voucherCode}</span>
+                      {voucherTierLabel && <span className="text-amber-400/80">• {voucherTierLabel}</span>}
+                    </div>
+                    <div>
+                      <Link
+                        href={loginSwitchHref}
+                        data-testid="VOUCHER_TO_LOGIN_LINK"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-4 transition-colors"
+                      >
+                        Already have an account? Sign in →
+                      </Link>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {waitlistStatus ? (
@@ -245,7 +320,10 @@ export default function RegisterContent() {
                       type="text"
                       placeholder="Producer Name"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        nameTouchedRef.current = true;
+                        setName(e.target.value);
+                      }}
                       required
                       disabled={isLoading}
                       className="bg-white/5 border-white/10 h-12 pl-12 rounded-xl focus:ring-primary/30 focus:border-primary/50 transition-all placeholder:text-white/10 text-base"
@@ -263,7 +341,10 @@ export default function RegisterContent() {
                       type="email"
                       placeholder="producer@studio.com"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        emailTouchedRef.current = true;
+                        setEmail(e.target.value);
+                      }}
                       required
                       disabled={isLoading}
                       className="bg-white/5 border-white/10 h-12 pl-12 rounded-xl focus:ring-primary/30 focus:border-primary/50 transition-all placeholder:text-white/10 text-base"
@@ -341,14 +422,14 @@ export default function RegisterContent() {
               )}
 
               <div className="mt-8 pt-6 border-t border-white/5 flex flex-col items-center gap-4">
-                <p className="text-sm text-white/40">
-                  Already a Studio Member?{' '}
+                <p className="text-sm text-white/60">
+                  Already have an account?{' '}
                   <Link
-                    href={redirect ? `/login?redirect=${encodeURIComponent(redirect)}` : '/login'}
+                    href={loginSwitchHref}
                     data-testid="HS_AUTH_TO_LOGIN_LINK"
-                    className="font-bold text-primary hover:text-sky-400 underline underline-offset-4 transition-colors"
+                    className="font-bold text-amber-400 hover:text-amber-300 underline underline-offset-4 transition-colors"
                   >
-                    Enter Stage Door
+                    Sign in →
                   </Link>
                 </p>
                 <Link href="/" className="text-xs text-white/20 hover:text-white/40 transition-colors uppercase tracking-[0.3em] font-medium">

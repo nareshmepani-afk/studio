@@ -6,6 +6,8 @@ import {
   STAGING_COOKIE_NAME,
   verifySignedStagingInviteToken,
 } from '@/lib/stagingAuth';
+import { adminDb } from '@/lib/firebase-admin';
+import { normaliseVoucherCode } from '@/lib/voucherTokens';
 
 const MAX_FAILED_ATTEMPTS = 8;
 const LOCKOUT_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
@@ -76,6 +78,23 @@ export async function POST(req: NextRequest) {
         }
       } catch {
         isValid = false;
+      }
+
+      // Decision 1/4: Also accept any valid unredeemed gift_vouchers/{CODE} on Staging
+      if (!isValid && /^MW-[A-Z0-9-]{3,40}$/i.test(enteredPasscode) && adminDb) {
+        try {
+          const upperCode = enteredPasscode.toUpperCase();
+          const normalisedCode = normaliseVoucherCode(enteredPasscode);
+          let voucherSnap = await adminDb.collection('gift_vouchers').doc(upperCode).get();
+          if (!voucherSnap.exists && normalisedCode !== upperCode) {
+            voucherSnap = await adminDb.collection('gift_vouchers').doc(normalisedCode).get();
+          }
+          if (voucherSnap.exists && voucherSnap.data()?.status === 'unredeemed') {
+            isValid = true;
+          }
+        } catch (voucherErr) {
+          console.warn('[StagingUnlock] Voucher verification fallback skipped:', voucherErr);
+        }
       }
     }
 

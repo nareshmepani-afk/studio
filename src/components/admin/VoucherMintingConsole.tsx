@@ -36,6 +36,7 @@ interface MintedVoucherItem {
   code: string;
   tier: GiftTier;
   recipientName: string;
+  recipientEmail?: string;
   giverName: string;
   status: 'unredeemed' | 'redeemed';
   purchasedAt: string;
@@ -329,6 +330,7 @@ export function VoucherMintingConsole() {
         code: data.code,
         tier: targetTier,
         recipientName: targetRecipient,
+        recipientEmail: recipientEmail.trim() || undefined,
         giverName: 'Memory Weaver Founder',
         status: 'unredeemed',
         purchasedAt: new Date().toISOString(),
@@ -477,6 +479,28 @@ export function VoucherMintingConsole() {
               onChange={(e) => setRecipientName(e.target.value)}
               className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder-slate-600 focus:outline-none focus:border-amber-500"
             />
+          </div>
+
+          {/* RECIPIENT EMAIL (OPTIONAL) */}
+          <div>
+            <label
+              htmlFor="voucher-recipient-email"
+              className="block text-xs font-mono text-slate-400 uppercase tracking-wider mb-2"
+            >
+              Recipient Email (Optional)
+            </label>
+            <input
+              id="voucher-recipient-email"
+              data-testid="VOUCHER_RECIPIENT_EMAIL_INPUT"
+              type="email"
+              placeholder="e.g. mum@family.com (pre-fills claim)"
+              value={recipientEmail}
+              onChange={(e) => setRecipientEmail(e.target.value)}
+              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-xs placeholder-slate-600 focus:outline-none focus:border-amber-500"
+            />
+            <p className="text-[10px] text-slate-500 mt-1">
+              Pre-fills email on claim (editable by recipient) &amp; pre-authorises tester access.
+            </p>
           </div>
 
           {/* UNBOXING LANGUAGE */}
@@ -721,6 +745,9 @@ export function VoucherMintingConsole() {
                 <div className="text-xs text-slate-300">
                   <span>Storyteller: </span>
                   <strong className="text-white">{item.recipientName}</strong>
+                  {item.recipientEmail && (
+                    <span className="text-amber-300/80 font-mono"> ({item.recipientEmail})</span>
+                  )}
                   <span className="text-slate-500"> • </span>
                   <span className="text-slate-400 italic">&quot;{item.giftMessage}&quot;</span>
                 </div>

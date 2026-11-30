@@ -155,13 +155,25 @@ export default function UnboxingCeremonyStage({ voucher, code }: UnboxingCeremon
     }, 900);
   };
 
+  const buildUnboxingRegisterHref = () => {
+    const params = new URLSearchParams();
+    params.set('redirect', `/unboxing/${code}`);
+    if (voucher.recipientName?.trim()) {
+      params.set('name', voucher.recipientName.trim());
+    }
+    if (voucher.recipientEmail?.trim()) {
+      params.set('email', voucher.recipientEmail.trim());
+    }
+    return `/register?${params.toString()}`;
+  };
+
   const handleRedeem = async () => {
     setIsRedeeming(true);
     setErrorMessage(null);
 
-    // If unauthenticated, route to login preserving redemption return target
+    // Decision 2/4: Route unauthenticated gift recipients to /register first (preserving voucher & pre-fill hints)
     if (!isAuthenticated && !user) {
-      router.push(`/login?redirect=${encodeURIComponent(`/unboxing/${code}`)}`);
+      router.push(buildUnboxingRegisterHref());
       return;
     }
 
@@ -173,7 +185,7 @@ export default function UnboxingCeremonyStage({ voucher, code }: UnboxingCeremon
       });
 
       if (res.status === 401) {
-        router.push(`/login?redirect=${encodeURIComponent(`/unboxing/${code}`)}`);
+        router.push(buildUnboxingRegisterHref());
         return;
       }
 

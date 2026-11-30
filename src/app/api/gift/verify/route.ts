@@ -75,8 +75,11 @@ export async function POST(req: NextRequest) {
       throw new Error('Firebase Admin DB not initialized');
     }
 
-    const voucherRef = adminDb.collection('gift_vouchers').doc(normalisedCode);
-    const voucherSnap = await voucherRef.get();
+    const rawUpper = code.trim().toUpperCase();
+    let voucherSnap = await adminDb.collection('gift_vouchers').doc(normalisedCode).get();
+    if (!voucherSnap.exists && rawUpper !== normalisedCode) {
+      voucherSnap = await adminDb.collection('gift_vouchers').doc(rawUpper).get();
+    }
 
     if (!voucherSnap.exists) {
       // Track failed attempt on the IP's rate limit only (no doc to update)
@@ -90,6 +93,7 @@ export async function POST(req: NextRequest) {
       tier: voucher.tier,
       giverName: voucher.giverName,
       recipientName: voucher.recipientName,
+      recipientEmail: voucher.recipientEmail || null,
       giftMessage: voucher.giftMessage,
       status: voucher.status,
       unboxingLanguage: voucher.unboxingLanguage,

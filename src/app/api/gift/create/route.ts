@@ -3,6 +3,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { getSession, verifyAdminWhitelist } from '@/lib/session';
 import { generateVoucherCode, validateVanityCode, checkCodeExists } from '@/lib/voucherTokens';
 import { GiftVoucherDocument, GiftTier, DeliveryMode, UnboxingLanguage } from '@/types/gift';
+import { upsertPrelaunchTesterForGift } from '@/lib/prelaunch';
 
 export const dynamic = 'force-dynamic';
 
@@ -91,6 +92,10 @@ export async function POST(req: NextRequest) {
     const isFounderMint = !stripeSessionId;
     const durationDays = tier === 'director' ? 31 : null;
     const vaultQuotaGb = tier === 'director' ? 15 : 100;
+    const cleanRecipientEmail =
+      typeof recipientEmail === 'string' && recipientEmail.trim()
+        ? recipientEmail.trim().toLowerCase()
+        : null;
 
     const voucherDoc: GiftVoucherDocument = {
       code,
@@ -103,7 +108,7 @@ export async function POST(req: NextRequest) {
       giverEmail,
       giftMessage,
       recipientName,
-      recipientEmail: recipientEmail || null,
+      recipientEmail: cleanRecipientEmail,
       deliveryMode: deliveryMode as DeliveryMode,
       scheduledDeliveryDate: scheduledDeliveryDate || null,
       unboxingLanguage: (unboxingLanguage as UnboxingLanguage) || 'en',
@@ -122,6 +127,17 @@ export async function POST(req: NextRequest) {
     }
 
     await adminDb.collection('gift_vouchers').doc(code).set(voucherDoc);
+
+    if (cleanRecipientEmail) {
+      try {
+        await upsertPrelaunchTesterForGift(adminDb, {
+          email: cleanRecipientEmail,
+          name: recipientName || null,
+        });
+      } catch (prelaunchErr) {
+        console.warn('[GiftCreate] Non-blocking prelaunch tester upsert warning:', prelaunchErr);
+      }
+    }
 
     return NextResponse.json({ code, tier }, { headers: CORS_HEADERS });
   } catch (error: any) {

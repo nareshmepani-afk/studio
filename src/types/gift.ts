@@ -158,6 +158,7 @@ export interface VoucherVerifyResult {
   tier?: GiftTier;
   giverName?: string;
   recipientName?: string;
+  recipientEmail?: string | null;
   giftMessage?: string;
   status?: VoucherStatus;
   unboxingLanguage?: UnboxingLanguage;

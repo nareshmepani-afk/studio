@@ -124,6 +124,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const redeemUnboxingVoucherAfterAuth = useCallback(async (
+    voucherCode: string
+  ): Promise<{ redeemed: boolean; giverName?: string; tier?: string }> => {
+    try {
+      const res = await fetch('/api/gift/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: voucherCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return {
+          redeemed: true,
+          giverName: data?.giverName,
+          tier: data?.tier,
+        };
+      }
+      return { redeemed: false };
+    } catch (err) {
+      console.warn('[useAuth] Auto-redeem voucher request skipped:', err);
+      return { redeemed: false };
+    }
+  }, []);
+
   const login = useCallback(async (email: string, password: string, redirectTo?: string) => {
     try {
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
@@ -146,6 +170,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await signOut(auth);
         throw new Error(sessionRes.message || 'Memory Weaver is currently in private pre-launch preview.');
       }
+
+      // Decision 4/4: Zero-second-click auto-redeem upon sign-in when claiming an unboxing voucher
+      if (voucherCode) {
+        const redemption = await redeemUnboxingVoucherAfterAuth(voucherCode);
+        router.refresh();
+        if (redemption.redeemed) {
+          router.push('/studio?claimed=heirloom');
+          toast.success('Heirloom Vault Activated! 🎉', {
+            description: redemption.giverName
+              ? `Your gift from ${redemption.giverName} is now active on your Studio account.`
+              : `Voucher ${voucherCode} activated! Welcome to your Studio.`,
+            duration: 6000,
+          });
+          return;
+        }
+      }
+
       router.refresh();
 
       router.push(target || '/studio');
@@ -154,7 +195,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toast.error('Login Failed', { description: error.message });
       throw error;
     }
-  }, [router]);
+  }, [router, redeemUnboxingVoucherAfterAuth]);
 
   const register = useCallback(async (name: string, email: string, password: string, redirectTo?: string) => {
     try {
@@ -219,6 +260,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         claimedMemoryId
       }).catch(err => console.warn('[useAuth] Welcome email background dispatch failed:', err));
 
+      // Decision 4/4: Zero-second-click auto-redeem upon registration when claiming an unboxing voucher
+      if (voucherCode) {
+        const redemption = await redeemUnboxingVoucherAfterAuth(voucherCode);
+        router.refresh();
+        if (redemption.redeemed) {
+          router.push('/studio?claimed=heirloom');
+          toast.success('Heirloom Vault Activated! 🎉', {
+            description: redemption.giverName
+              ? `Your gift from ${redemption.giverName} is now active on your Studio account.`
+              : `Voucher ${voucherCode} activated! Welcome to Memory Weaver Studio.`,
+            duration: 6000,
+          });
+          return;
+        }
+      }
+
       router.push(target || '/studio');
       toast.success('Registration Successful', { description: "Welcome to Memory Weaver Studio!" });
     } catch (error: any) {
@@ -226,7 +283,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toast.error('Registration Failed', { description: error.message });
       throw error;
     }
-  }, [router]);
+  }, [router, redeemUnboxingVoucherAfterAuth]);
 
   const logout = useCallback(async (redirectPath?: string | false) => {
     try {

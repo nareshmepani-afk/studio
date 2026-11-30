@@ -3,16 +3,18 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
+import { extractUnboxingVoucherCode } from '@/lib/prelaunch-shared';
 
 export default function StagingLockContent() {
   const searchParams = useSearchParams();
-  const [passcode, setPasscode] = useState('');
-  const [showPasscode, setShowPasscode] = useState(false);
+  const destination = searchParams.get('from') || '/studio';
+  const unboxingVoucherCode = extractUnboxingVoucherCode(destination);
+
+  const [passcode, setPasscode] = useState(() => unboxingVoucherCode || '');
+  const [showPasscode, setShowPasscode] = useState(() => Boolean(unboxingVoucherCode));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-
-  const destination = searchParams.get('from') || '/studio';
 
   const submitUnlockPayload = useCallback(
     async (payload: { passcode?: string; stageToken?: string }) => {
@@ -69,8 +71,11 @@ export default function StagingLockContent() {
     } else if (queryPass) {
       setPasscode(queryPass);
       submitUnlockPayload({ passcode: queryPass });
+    } else if (unboxingVoucherCode) {
+      setPasscode((prev) => prev || unboxingVoucherCode);
+      setShowPasscode(true);
     }
-  }, [searchParams, submitUnlockPayload]);
+  }, [searchParams, submitUnlockPayload, unboxingVoucherCode]);
 
   return (
     <div className="min-h-screen bg-[#050505] text-neutral-200 flex flex-col justify-between p-4 sm:p-8 font-sans relative overflow-hidden selection:bg-amber-500/30 selection:text-amber-200">
@@ -114,10 +119,19 @@ export default function StagingLockContent() {
           </div>
 
           <form onSubmit={handleUnlock} className="space-y-4">
+            {unboxingVoucherCode && (
+              <div
+                data-testid="STAGING_LOCK_VOUCHER_PREFILL_BADGE"
+                className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center justify-between gap-2"
+              >
+                <span className="font-mono font-semibold truncate">🎁 Voucher Ready: {unboxingVoucherCode}</span>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-amber-400 shrink-0">1-Click Unlock</span>
+              </div>
+            )}
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="passcode" className="block text-[11px] font-mono font-bold uppercase tracking-wider text-neutral-400">
-                  Studio Access Passcode
+                  {unboxingVoucherCode ? 'Voucher Code or Studio Passcode' : 'Studio Access Passcode'}
                 </label>
               </div>
               <div className="relative">

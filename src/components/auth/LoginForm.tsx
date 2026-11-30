@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { usePrimaryFocus } from '@/hooks/studio/usePrimaryFocus';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/useAuth';
@@ -20,6 +20,9 @@ const LoginForm = () => {
   const { login } = useAuth();
   const searchParams = useSearchParams();
   const redirect = searchParams.get('redirect') || searchParams.get('redirectTo') || '';
+  const voucherCode = extractUnboxingVoucherCode(redirect);
+  const initialEmail = searchParams.get('email') || '';
+  const initialName = searchParams.get('name') || '';
   
   const isStagingBypassAllowed = typeof window !== 'undefined' && (
     window.location.hostname === 'dev.memoryweaver.studio' ||
@@ -32,8 +35,10 @@ const LoginForm = () => {
     isStagingBypassAllowed ? undefined : firebaseConfig.recaptchaSiteKey
   );
 
-  const [email, setEmail] = useState('test@example.com');
-  const [password, setPassword] = useState('password');
+  const [email, setEmail] = useState(() => (voucherCode ? initialEmail : 'test@example.com'));
+  const [password, setPassword] = useState(() => (voucherCode ? '' : 'password'));
+  const [recipientNameHint, setRecipientNameHint] = useState(() => initialName);
+  const emailTouchedRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isJoiningList, setIsJoiningList] = useState(false);
   const [prelaunchNotice, setPrelaunchNotice] = useState<{
@@ -45,6 +50,47 @@ const LoginForm = () => {
   // THE INVISIBLE GUIDE: Focus the primary input for Login on desktop pointers only to prevent mobile keyboard shove
   const isDesktopPointer = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: fine)').matches : false;
   const emailRef = usePrimaryFocus(isDesktopPointer);
+
+  // Decision 3/4: Pre-fill editable Email & recipient hint when arriving with /unboxing/MW-...
+  useEffect(() => {
+    if (!voucherCode) return;
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const res = await fetch('/api/gift/verify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: voucherCode }),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || !data?.valid) return;
+
+        if (data.recipientName) {
+          setRecipientNameHint((prev) => prev || data.recipientName);
+        }
+        if (data.recipientEmail && !emailTouchedRef.current) {
+          setEmail((prev) => prev || data.recipientEmail);
+        }
+      } catch {
+        // Non-blocking lookup; manual entry always works
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [voucherCode]);
+
+  const registerSwitchHref = (() => {
+    if (!redirect) return '/register';
+    const params = new URLSearchParams();
+    params.set('redirect', redirect);
+    if (recipientNameHint.trim()) params.set('name', recipientNameHint.trim());
+    if (email.trim() && email.trim() !== 'test@example.com') params.set('email', email.trim());
+    return `/register?${params.toString()}`;
+  })();
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -129,6 +175,17 @@ const LoginForm = () => {
         <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-3xl -mr-16 -mt-16 group-hover/form:bg-primary/20 transition-colors duration-700" />
         
         <form onSubmit={handleSubmit} className="space-y-6 relative z-10">
+          {voucherCode && (
+            <div className="flex justify-center">
+              <div
+                data-testid="AUTH_CLAIMING_VOUCHER_BADGE"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-mono font-semibold"
+              >
+                <span>🎁 Claiming {voucherCode}</span>
+                {recipientNameHint && <span className="text-amber-400/80">• For {recipientNameHint}</span>}
+              </div>
+            </div>
+          )}
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email" className="text-[10px] uppercase tracking-[0.2em] text-white/40 font-black ml-1">Stage Access (Email)</Label>
@@ -141,7 +198,10 @@ const LoginForm = () => {
                   placeholder="name@studio.com"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    emailTouchedRef.current = true;
+                    setEmail(e.target.value);
+                  }}
                   className="bg-white/5 border-white/10 pl-10 h-12 rounded-xl focus:ring-primary/20 focus:border-primary/50 text-white placeholder:text-white/20 transition-all text-base"
                   disabled={isSubmitting}
                 />
@@ -191,11 +251,11 @@ const LoginForm = () => {
             <p className="text-xs text-white/60">
               New to Memory Weaver?{' '}
               <Link
-                href={redirect ? `/register?redirect=${encodeURIComponent(redirect)}` : '/register'}
+                href={registerSwitchHref}
                 data-testid="HS_AUTH_TO_REGISTER_LINK"
                 className="font-bold text-amber-400 hover:text-amber-300 underline underline-offset-4 transition-colors ml-1"
               >
-                Create an Account (Claim 6-Month Pass) →
+                {voucherCode ? 'Create an Account to Claim Gift →' : 'Create an Account (Claim 6-Month Pass) →'}
               </Link>
             </p>
           </div>
