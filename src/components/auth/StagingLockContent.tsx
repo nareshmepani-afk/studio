@@ -44,9 +44,18 @@ export default function StagingLockContent() {
         }
 
         setSuccess(true);
+        let nextDest = destination;
+        if (
+          data.unlockedTesterEmail &&
+          (destination.startsWith('/register') || destination.startsWith('/login')) &&
+          !destination.includes('email=')
+        ) {
+          const joiner = destination.includes('?') ? '&' : '?';
+          nextDest = `${destination}${joiner}email=${encodeURIComponent(data.unlockedTesterEmail)}`;
+        }
         // Brief delay for visual feedback before seamless redirect
         setTimeout(() => {
-          window.location.href = destination;
+          window.location.href = nextDest;
         }, 900);
       } catch (err: any) {
         console.error('[StagingLock] Network error:', err);
@@ -131,17 +140,19 @@ export default function StagingLockContent() {
             <div>
               <div className="flex items-center justify-between mb-1.5">
                 <label htmlFor="passcode" className="block text-[11px] font-mono font-bold uppercase tracking-wider text-neutral-400">
-                  {unboxingVoucherCode ? 'Voucher Code or Studio Passcode' : 'Studio Access Passcode'}
+                  {unboxingVoucherCode
+                    ? 'Voucher Code or Studio Passcode'
+                    : 'Invited Tester Email, Voucher Code, or Passcode'}
                 </label>
               </div>
               <div className="relative">
                 <input
                   id="passcode"
                   data-testid="STAGING_LOCK_PASSCODE_INPUT"
-                  type={showPasscode ? 'text' : 'password'}
+                  type={showPasscode || passcode.includes('@') ? 'text' : 'password'}
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
-                  placeholder="Enter access passcode..."
+                  placeholder="Enter invited tester email or access code..."
                   autoComplete="off"
                   spellCheck={false}
                   autoFocus

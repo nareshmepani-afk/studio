@@ -35,6 +35,7 @@ import {
 import { PRODUCTION_APP_URL } from '@/config/environment';
 import type { FounderDecisionRecord } from '@/lib/founderDecisions';
 import {
+  deriveBugCardPresentation,
   doesCommitShaMatchLive,
   sanitizeBugDeepLinkRoute,
   type BugReportRecord,
@@ -388,6 +389,7 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
     const md = [
       `### [${control.severity}] ${control.envTag} ${control.title}`,
       `- **Control ID:** \`${control.id}\``,
+      `- **Session / Account:** \`nareshmepani@googlemail.com\` (Admin Hub MFA)`,
       `- **Status:** ${control.status}`,
       ...(control.gateCategory ? [`- **Category:** ${control.gateCategory}`] : []),
       `- **Knock-On Impact:** ${control.knockOnImpact}`,
@@ -408,7 +410,7 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
   /**
    * Unified /admin/qa-inspired card grammar shared by RED and AMBER release controls:
    * 1) Header bar (severity + target pill + status | in-app ticket drawer + Copy Gate)
-   * 2) Single dark monospace metadata inset (scope cue, category, knock-on impact)
+   * 2) Single dark monospace metadata inset (scope cue, category, session account, knock-on impact)
    * 3) Scannable checklist bullets
    * 4) Horizontal high-contrast verdict bar (APPROVE | HOLD | DEFER TO PLANE | Reset) + wired 1A RED confirmation
    * 5) Collapsed-by-default founder note drawer
@@ -497,6 +499,11 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
                 <span className="text-amber-300">{control.gateCategory}</span>
               </span>
             )}
+            <span data-testid={`CONTROL_TEST_ACCOUNT_${control.id}`}>
+              <span className="text-slate-500 uppercase mr-1">Session / Account:</span>
+              <span className="text-amber-200 font-semibold">nareshmepani@googlemail.com</span>{' '}
+              <span className="text-slate-500">(Admin Hub MFA)</span>
+            </span>
           </div>
           <div className={isRed ? 'text-rose-200/95' : 'text-amber-200/90'}>
             <span className="text-slate-500 uppercase mr-1.5">Knock-On:</span>
@@ -896,6 +903,7 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
                   const isBusy = Boolean(busyIds[bug.reportId]);
                   const shaMatches = doesCommitShaMatchLive(bug.fixedInCommitSha, liveCommitSha);
                   const safeRoute = sanitizeBugDeepLinkRoute(bug.path);
+                  const meta = deriveBugCardPresentation(bug);
 
                   return (
                     <div
@@ -925,6 +933,43 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
                           Open Exact Route ({safeRoute})
                           <ExternalLink className="h-3 w-3" />
                         </a>
+                      </div>
+
+                      <div className="text-sm font-bold text-white">{meta.title}</div>
+
+                      <div
+                        data-testid={`inbox-bug-test-account-${bug.reportId}`}
+                        className="rounded-xl border border-amber-500/35 bg-amber-950/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+                      >
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="text-amber-300 font-bold uppercase tracking-wider">Test Account:</span>
+                          <span className="text-white font-semibold">{meta.testAccountEmail}</span>
+                          {meta.testAccountUserId && (
+                            <span className="text-slate-400">
+                              UID: <span className="text-slate-200">{meta.testAccountUserId}</span>
+                            </span>
+                          )}
+                        </div>
+                        {meta.testAccountEmail.includes('@') && (
+                          <button
+                            type="button"
+                            data-testid={`inbox-copy-test-email-${bug.reportId}`}
+                            onClick={async () => {
+                              try {
+                                if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                                  await navigator.clipboard.writeText(meta.testAccountEmail);
+                                }
+                                toast.success('Copied Test Account Email', { description: meta.testAccountEmail });
+                              } catch {
+                                toast.error('Clipboard Copy Blocked');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-amber-500/40 bg-slate-900/90 text-amber-200 hover:bg-amber-500/20 transition cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" />
+                            <span>Copy Email</span>
+                          </button>
+                        )}
                       </div>
 
                       <p className="text-xs text-slate-200">{bug.description}</p>
@@ -987,6 +1032,13 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
                         <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-white">
                           {d.ticketRef && renderTicketRefControl(d.ticketRef, { compact: true })}
                           <span>{d.title}</span>
+                        </div>
+                        <div
+                          data-testid={`INBOX_DECISION_ACCOUNT_${d.id}`}
+                          className="text-[11px] font-mono text-amber-200/90"
+                        >
+                          Session / Account: <span className="font-semibold">nareshmepani@googlemail.com</span>{' '}
+                          <span className="text-slate-400">(Admin Hub MFA)</span>
                         </div>
                         {recOption && (
                           <div className="text-[11px] text-slate-400">

@@ -160,7 +160,7 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     vi.clearAllMocks();
     mockFirestoreDocs.clear();
     mockSearchParamsString = '';
-    process.env.STAGING_ACCESS_PASSCODE = 'MW-STAGE-2026';
+    process.env.STAGING_ACCESS_PASSCODE = 'TEST-PASS-0000';
   });
 
   afterEach(() => {
@@ -169,18 +169,18 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
   });
 
   it('Decision 1/4: pre-populates MW-VAULT-... on /staging-lock and accepts valid unredeemed gift_vouchers/{CODE} in staging-unlock', async () => {
-    mockSearchParamsString = 'from=%2Funboxing%2FMW-VAULT-49YP-JBAE';
+    mockSearchParamsString = 'from=%2Funboxing%2FMW-VAULT-TEST-0001';
     const StagingLockContent = (await import('@/components/auth/StagingLockContent')).default;
 
     const { getByTestId } = render(React.createElement(StagingLockContent));
     const input = getByTestId('STAGING_LOCK_PASSCODE_INPUT') as HTMLInputElement;
-    expect(input.value).toBe('MW-VAULT-49YP-JBAE');
+    expect(input.value).toBe('MW-VAULT-TEST-0001');
     expect(input.type).toBe('text');
-    expect(getByTestId('STAGING_LOCK_VOUCHER_PREFILL_BADGE').textContent).toContain('MW-VAULT-49YP-JBAE');
+    expect(getByTestId('STAGING_LOCK_VOUCHER_PREFILL_BADGE').textContent).toContain('MW-VAULT-TEST-0001');
 
     // Seed unredeemed voucher in Firestore
-    mockFirestoreDocs.set('gift_vouchers/MW-VAULT-49YP-JBAE', {
-      code: 'MW-VAULT-49YP-JBAE',
+    mockFirestoreDocs.set('gift_vouchers/MW-VAULT-TEST-0001', {
+      code: 'MW-VAULT-TEST-0001',
       status: 'unredeemed',
       tier: 'generational_vault',
     });
@@ -193,7 +193,7 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     const unlockReq = new NextRequest('https://dev.memoryweaver.studio/api/auth/staging-unlock', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ passcode: 'MW-VAULT-49YP-JBAE' }),
+      body: JSON.stringify({ passcode: 'MW-VAULT-TEST-0001' }),
     });
     const unlockRes = await stagingUnlockPost(unlockReq);
     expect(unlockRes.status).toBe(200);
@@ -219,9 +219,9 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
 
     const { getByRole, getByText } = render(
       React.createElement(UnboxingCeremonyStage, {
-        code: 'MW-VAULT-49YP-JBAE',
+        code: 'MW-VAULT-TEST-0001',
         voucher: {
-          code: 'MW-VAULT-49YP-JBAE',
+          code: 'MW-VAULT-TEST-0001',
           tier: 'generational_vault',
           status: 'unredeemed',
           giverName: 'Naresh',
@@ -244,14 +244,14 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
     const pushedUrl = mockPush.mock.calls[0][0] as string;
     expect(pushedUrl.startsWith('/register?')).toBe(true);
-    expect(pushedUrl).toContain('redirect=%2Funboxing%2FMW-VAULT-49YP-JBAE');
+    expect(pushedUrl).toContain('redirect=%2Funboxing%2FMW-VAULT-TEST-0001');
     expect(pushedUrl).toContain('name=Grandma+Savita');
     expect(pushedUrl).toContain('email=savita%40family.com');
   });
 
   it('Decision 3/4: /api/gift/verify returns recipientEmail and RegisterContent + LoginForm pre-fill editable fields & render Claiming badge', async () => {
-    mockFirestoreDocs.set('gift_vouchers/MW-VAULT-49YP-JBAE', {
-      code: 'MW-VAULT-49YP-JBAE',
+    mockFirestoreDocs.set('gift_vouchers/MW-VAULT-TEST-0001', {
+      code: 'MW-VAULT-TEST-0001',
       tier: 'generational_vault',
       giverName: 'Naresh',
       recipientName: 'Grandma Savita',
@@ -265,7 +265,7 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     const verifyReq = new NextRequest('https://dev.memoryweaver.studio/api/gift/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code: 'MW-VAULT-49YP-JBAE' }),
+      body: JSON.stringify({ code: 'MW-VAULT-TEST-0001' }),
     });
     const verifyRes = await verifyPost(verifyReq);
     const verifyData = await verifyRes.json();
@@ -278,7 +278,7 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
       json: async () => verifyData,
     }) as any;
 
-    mockSearchParamsString = 'redirect=%2Funboxing%2FMW-VAULT-49YP-JBAE';
+    mockSearchParamsString = 'redirect=%2Funboxing%2FMW-VAULT-TEST-0001';
     const RegisterContent = (await import('@/app/register/RegisterContent')).default;
     const regView = render(React.createElement(RegisterContent));
 
@@ -287,9 +287,9 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
       expect((regView.container.querySelector('#email') as HTMLInputElement)?.value).toBe('savita@family.com');
     });
 
-    expect(regView.getByTestId('AUTH_CLAIMING_VOUCHER_BADGE').textContent).toContain('MW-VAULT-49YP-JBAE');
+    expect(regView.getByTestId('AUTH_CLAIMING_VOUCHER_BADGE').textContent).toContain('MW-VAULT-TEST-0001');
     const toLoginLink = regView.getByTestId('VOUCHER_TO_LOGIN_LINK') as HTMLAnchorElement;
-    expect(toLoginLink.getAttribute('href')).toContain('/login?redirect=%2Funboxing%2FMW-VAULT-49YP-JBAE');
+    expect(toLoginLink.getAttribute('href')).toContain('/login?redirect=%2Funboxing%2FMW-VAULT-TEST-0001');
 
     // Editable check: recipient can freely change their email
     const emailInput = regView.container.querySelector('#email') as HTMLInputElement;
@@ -303,7 +303,7 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     await waitFor(() => {
       expect((loginView.container.querySelector('#email') as HTMLInputElement)?.value).toBe('savita@family.com');
     });
-    expect(loginView.getByTestId('AUTH_CLAIMING_VOUCHER_BADGE').textContent).toContain('MW-VAULT-49YP-JBAE');
+    expect(loginView.getByTestId('AUTH_CLAIMING_VOUCHER_BADGE').textContent).toContain('MW-VAULT-TEST-0001');
     loginView.unmount();
   });
 
@@ -329,14 +329,14 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     render(React.createElement(AuthProvider, null, React.createElement(Harness)));
 
     await act(async () => {
-      await authApi!.register('Savita', 'savita@family.com', 'secret123', '/unboxing/MW-VAULT-49YP-JBAE');
+      await authApi!.register('Savita', 'savita@family.com', 'secret123', '/unboxing/MW-VAULT-TEST-0001');
     });
 
     expect(fetchSpy).toHaveBeenCalledWith(
       '/api/gift/redeem',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ code: 'MW-VAULT-49YP-JBAE' }),
+        body: JSON.stringify({ code: 'MW-VAULT-TEST-0001' }),
       })
     );
     expect(mockPush).toHaveBeenCalledWith('/studio?claimed=heirloom');
@@ -349,14 +349,14 @@ describe('MW-452: 5-Item Unboxing & Voucher Pre-Population Flow', () => {
     fetchSpy.mockClear();
 
     await act(async () => {
-      await authApi!.login('savita@family.com', 'secret123', '/unboxing/MW-VAULT-49YP-JBAE');
+      await authApi!.login('savita@family.com', 'secret123', '/unboxing/MW-VAULT-TEST-0001');
     });
 
     expect(fetchSpy).toHaveBeenCalledWith(
       '/api/gift/redeem',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ code: 'MW-VAULT-49YP-JBAE' }),
+        body: JSON.stringify({ code: 'MW-VAULT-TEST-0001' }),
       })
     );
     expect(mockPush).toHaveBeenCalledWith('/studio?claimed=heirloom');

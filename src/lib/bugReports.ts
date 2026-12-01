@@ -40,6 +40,9 @@ export interface DerivedBugCardPresentation {
   routePathname: string;
   exactRoute: string;
   fullTestUrl: string;
+  testAccountEmail: string;
+  testAccountUserId: string | null;
+  testAccountSummary: string;
   testSteps: string[];
   verificationChecks: string[];
 }
@@ -59,6 +62,63 @@ export function sanitizeBugDeepLinkRoute(rawPath?: string | null): string {
     return '/';
   }
   return trimmed;
+}
+
+/**
+ * Returns true when a deep-link route targets a specific user-owned memory or screening
+ * document (e.g. /studio/production/<id>, /review/<id>, /share/<id>, /cinema?id=...).
+ */
+export function requiresExplicitResourceOwnerAccount(rawPath?: string | null): boolean {
+  const clean = sanitizeBugDeepLinkRoute(rawPath);
+  const [pathname, query = ''] = clean.split('?');
+  if (
+    /^\/studio\/production\/[^/]+/.test(pathname) ||
+    /^\/review\/[^/]+/.test(pathname) ||
+    /^\/share\/[^/]+/.test(pathname)
+  ) {
+    return true;
+  }
+  if ((pathname === '/cinema' || pathname === '/cinema/tv') && /(?:^|&)id=[^&]+/.test(query)) {
+    return true;
+  }
+  const firesideIdMatch = pathname === '/studio/fireside' ? query.match(/(?:^|&)id=([^&]+)/) : null;
+  if (firesideIdMatch && !/^part-\d+/i.test(decodeURIComponent(firesideIdMatch[1]))) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Fail-closed validator ensuring any user-owned test route explicitly records the
+ * owning email and non-generic UID so /admin cards always tell the tester which account to sign into.
+ */
+export function validateBugReportTestAccount(params: {
+  path?: string | null;
+  userEmail?: string | null;
+  userId?: string | null;
+}): { valid: true } | { valid: false; error: string } {
+  const cleanPath = sanitizeBugDeepLinkRoute(params.path);
+  if (!requiresExplicitResourceOwnerAccount(cleanPath)) {
+    return { valid: true };
+  }
+  const email = (params.userEmail || '').trim();
+  const uid = (params.userId || '').trim();
+  const isGenericUid =
+    !uid ||
+    uid === 'founder_chat' ||
+    uid === 'founder' ||
+    uid === 'guest' ||
+    uid === 'anonymous' ||
+    uid === 'system-admin' ||
+    uid === 'unauthenticated';
+
+  if (!email || !email.includes('@') || email === 'admin@memoryweaver.studio' || isGenericUid) {
+    return {
+      valid: false,
+      error: `Route "${cleanPath}" targets a user-owned document and MUST specify explicit --email=<ownerEmail> and --user-id=<ownerUid> so /admin cards display which account to sign in with.`,
+    };
+  }
+  return { valid: true };
 }
 
 export function formatPlaneBrowseUrl(
@@ -114,10 +174,36 @@ export function deriveBugCardPresentation(
     }
   }
 
+  const rawEmail = (report.userEmail || '').trim();
+  const rawUid = (report.userId || '').trim();
+  const isGenericReporterUid =
+    !rawUid || rawUid === 'founder_chat' || rawUid === 'guest' || rawUid === 'unauthenticated';
+
+  let testAccountEmail = rawEmail || 'nareshmepani@hotmail.com';
+  let testAccountUserId: string | null = isGenericReporterUid ? null : rawUid;
+
+  if (routePathname.startsWith('/admin')) {
+    testAccountEmail =
+      rawEmail && (rawEmail.endsWith('@gmail.com') || rawEmail.endsWith('@googlemail.com'))
+        ? rawEmail
+        : 'nareshmepani@googlemail.com';
+    testAccountUserId = isGenericReporterUid ? 'Admin / MFA Session' : rawUid;
+  } else if (
+    (routePathname === '/register' || routePathname.startsWith('/unboxing/')) &&
+    isGenericReporterUid
+  ) {
+    testAccountEmail = 'Fresh / Incognito Invited Tester or Recipient Email';
+    testAccountUserId = 'New or Unauthenticated Session';
+  }
+
+  const testAccountSummary = testAccountUserId
+    ? `${testAccountEmail} (UID: ${testAccountUserId})`
+    : testAccountEmail;
+
   const explicitSteps = Array.isArray(report.testSteps)
     ? report.testSteps.map((s) => String(s || '').trim()).filter(Boolean)
     : [];
-  const testSteps =
+  const baseSteps =
     explicitSteps.length > 0
       ? explicitSteps
       : [
@@ -128,6 +214,24 @@ export function deriveBugCardPresentation(
             ? `Verify fix behaviour: ${report.resolutionNotes}`
             : 'Confirm expected UI and functional behaviour, then select PASS, FAIL, or BACKLOG below.',
         ];
+
+  const stepsAlreadyMentionAccount = baseSteps.some(
+    (s) =>
+      s.includes('@') ||
+      (testAccountUserId && testAccountUserId.length > 8 && s.includes(testAccountUserId))
+  );
+  const needsExplicitAccountStep =
+    !stepsAlreadyMentionAccount &&
+    Boolean(rawEmail) &&
+    (routePathname.startsWith('/studio') ||
+      routePathname.startsWith('/dashboard') ||
+      routePathname.startsWith('/cinema') ||
+      routePathname.startsWith('/settings') ||
+      routePathname.startsWith('/admin'));
+
+  const testSteps = needsExplicitAccountStep
+    ? [`Sign in as ${testAccountSummary}, then follow the steps below.`, ...baseSteps]
+    : baseSteps;
 
   const explicitChecks = Array.isArray(report.verificationChecks)
     ? report.verificationChecks.map((c) => String(c || '').trim()).filter(Boolean)
@@ -147,6 +251,9 @@ export function deriveBugCardPresentation(
     routePathname,
     exactRoute,
     fullTestUrl,
+    testAccountEmail,
+    testAccountUserId,
+    testAccountSummary,
     testSteps,
     verificationChecks,
   };

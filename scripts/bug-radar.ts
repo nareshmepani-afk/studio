@@ -65,6 +65,19 @@ const TWIN_SURFACE_MAP: CouplingRule[] = [
     ],
     invariantRef: 'docs/HOT_INVARIANTS.md §4 (Auth, Pre-Launch & Gift Vouchers)',
   },
+  {
+    match: /Admin|BugTriage|FounderInbox|FounderDryRun|FounderDecision|bugReports|read-bug-reports|qa/i,
+    subsystem: 'Admin Control Plane, Sign-Off Queue & Mandatory Test-Account Rule',
+    twins: [
+      'src/components/admin/BugTriageConsole.tsx',
+      'src/components/admin/FounderInboxConsole.tsx',
+      'src/components/admin/FounderDryRunConsole.tsx',
+      'src/components/admin/FounderDecisionForm.tsx',
+      'src/lib/bugReports.ts',
+      'scripts/read-bug-reports.ts',
+    ],
+    invariantRef: 'docs/HOT_INVARIANTS.md §5 (Mandatory /admin Test-Account & UID Rule)',
+  },
 ];
 
 function runGit(cmd: string): string {
@@ -114,12 +127,13 @@ function main() {
     }
   }
 
-  // 3. 4-Question Root-Cause Gate
-  console.log('\n🛡️ 4-Question Root-Cause Gate (Before Editing):');
+  // 3. 5-Question Root-Cause Gate
+  console.log('\n🛡️ 5-Question Root-Cause Gate (Before Editing):');
   console.log('  1. Prior History : Did a past MW-xxx commit protect an invariant on these lines?');
   console.log('  2. Sibling Sweep : Does this exact pattern exist on any twin surface above?');
   console.log('  3. Full Cascade  : Checked base->2xl CSS, 125%/150% DPI height, & cold cloud hydration?');
-  console.log('  4. Real Contract : Does the regression test assert behaviour/bounds (not just strings)?\n');
+  console.log('  4. Real Contract : Does the regression test assert behaviour/bounds (not just strings)?');
+  console.log('  5. Admin Account : Does every /admin card & qa:bugs item specify the exact Test Account Email + UID?\n');
 }
 
 main();

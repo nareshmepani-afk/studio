@@ -44,6 +44,7 @@
 
 ---
 
-## 5. Dual-Surface Fireside <-> Soundstage Sync
+## 5. Dual-Surface Fireside <-> Soundstage Sync & Admin Governance
 - **Single Source of Truth for 5-Vision Weave (`MW-446`):** Fireside Act II 5-Vision pills and Soundstage `productionTakes` sync bidirectionally via Firestore with 0ms Original revert.
 - **Staging-Only `qa:bugs` & 3-Zone Parity:** `npm.cmd run qa:bugs` fails closed on `memory-weaver-8rk9t` (Prod); never push `dev` without local `npm.cmd run build` exit `0` and `/api/version` SHA confirmation.
+- **Mandatory `/admin` Test-Account & UID Rule (`MW-453`, `MW-454`):** Every item, test URL, sign-off card, release gate, decision card, and dry-run step across `/admin` (`?suite=bugs`, `?suite=releases`, `?suite=dryrun`, `?suite=decisions`, `/admin/qa`) MUST visibly state the exact `Test Account` email + `UID` / session role required to verify it. `qa:bugs --create` and `POST /api/admin/bugs` fail closed (`validateBugReportTestAccount`) on user-owned document routes (`/studio/production/<id>`, `/review/<id>`, `/share/<id>`, `/cinema?id=...`) unless explicit `--email=<ownerEmail>` and `--user-id=<ownerUid>` are supplied.

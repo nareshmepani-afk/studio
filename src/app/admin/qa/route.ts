@@ -18,6 +18,9 @@ export function injectFounderSignOffBanner(rawHtml: string): string {
       <span id="mw-signoff-bridge-summary" class="text-xs sm:text-sm text-slate-200 font-medium">
         Checking live walkthrough &amp; bug sign-off cards...
       </span>
+      <span id="mw-signoff-bridge-accounts" class="text-[11px] font-mono px-2.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-500/30">
+        Test Accounts — Storyteller: nareshmepani@hotmail.com (UID: TQdB395kXxaAGPhFxk1LVWuT8cg2) · Admin: nareshmepani@googlemail.com
+      </span>
     </div>
     <a
       id="mw-signoff-bridge-link"

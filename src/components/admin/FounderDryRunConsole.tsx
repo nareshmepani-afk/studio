@@ -5,6 +5,7 @@ import {
   Bug,
   CheckCircle2,
   ClipboardCopy,
+  Copy,
   ExternalLink,
   Film,
   Flame,
@@ -38,6 +39,9 @@ export interface DryRunStepDef {
   subtitle: string;
   route: string;
   icon: 'soundstage' | 'fireside' | 'gift';
+  testAccountEmail: string;
+  testAccountUserId: string;
+  testAccountRole: string;
   checks: string[];
 }
 
@@ -51,6 +55,9 @@ export const FOUNDER_DRY_RUN_STEPS: DryRunStepDef[] = [
     subtitle: 'Primary narrator journey — writing, AI synthesis, teleprompter recording, review & export.',
     route: '/studio',
     icon: 'soundstage',
+    testAccountEmail: 'nareshmepani@hotmail.com',
+    testAccountUserId: 'TQdB395kXxaAGPhFxk1LVWuT8cg2',
+    testAccountRole: 'Storyteller Master Vault',
     checks: [
       'Open or create a memory in Act I Scriptorium and verify UK English prose & auto-save',
       'Trigger Act II AI Weaver takes / Selection Deck and confirm clean spoken monologue (no screenplay cues)',
@@ -64,6 +71,9 @@ export const FOUNDER_DRY_RUN_STEPS: DryRunStepDef[] = [
     subtitle: 'Guided prompt conversation flow — chapter prompt selection, recording & playback persistence.',
     route: '/studio/fireside',
     icon: 'fireside',
+    testAccountEmail: 'nareshmepani@hotmail.com',
+    testAccountUserId: 'TQdB395kXxaAGPhFxk1LVWuT8cg2',
+    testAccountRole: 'Storyteller Master Vault',
     checks: [
       'Select a Fireside prompt and confirm responsive layout (no clipped navbar items or overlapping badges)',
       'Record a short Fireside recollection and verify upload / save completes cleanly',
@@ -77,6 +87,9 @@ export const FOUNDER_DRY_RUN_STEPS: DryRunStepDef[] = [
     subtitle: 'Confirms gift dedication polish, voucher preview, and checkout hand-off before Step 4 Live Mode.',
     route: '/gift',
     icon: 'gift',
+    testAccountEmail: 'nareshmepani@hotmail.com',
+    testAccountUserId: 'TQdB395kXxaAGPhFxk1LVWuT8cg2',
+    testAccountRole: 'Buyer / Storyteller Session (or signed-out guest)',
     checks: [
       'Draft a gift dedication and test AI Polish Dedication',
       'Verify voucher preview layout and pricing tier copy (£ / $)',
@@ -106,6 +119,7 @@ export function formatDryRunChatPrompt(params: {
   return [
     `### ${statusLine}: ${step.title}`,
     `- **Route:** \`${step.route}\``,
+    `- **Test Account:** \`${step.testAccountEmail}\` (UID: \`${step.testAccountUserId}\` · ${step.testAccountRole})`,
     `- **Staging Commit SHA:** \`${commitSha || 'unknown'}\``,
     `- **Verdict:** ${state.status}`,
     ...(state.loggedReportId ? [`- **Logged Bug Report ID:** \`${state.loggedReportId}\``] : []),
@@ -230,6 +244,8 @@ export function FounderDryRunConsole({
         credentials: 'same-origin',
         body: JSON.stringify({
           path: step.route,
+          userEmail: step.testAccountEmail,
+          userId: step.testAccountUserId,
           description,
           status: 'OPEN',
           appVersion: liveSha ? `v1.1.0-beta.${liveSha}` : 'v1.1.0-beta',
@@ -409,6 +425,39 @@ export function FounderDryRunConsole({
                   <span>Launch {step.route}</span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
+              </div>
+
+              {/* Mandatory Test Account & UID Banner */}
+              <div
+                data-testid={`DRY_RUN_TEST_ACCOUNT_${step.id}`}
+                className="rounded-xl border border-amber-500/35 bg-amber-950/20 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+              >
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-amber-300 font-bold uppercase tracking-wider">Test Account:</span>
+                  <span className="text-white font-semibold">{step.testAccountEmail}</span>
+                  <span className="text-slate-400">
+                    UID: <span className="text-slate-200">{step.testAccountUserId}</span>
+                  </span>
+                  <span className="text-amber-200/80">({step.testAccountRole})</span>
+                </div>
+                <button
+                  type="button"
+                  data-testid={`DRY_RUN_COPY_EMAIL_${step.id}`}
+                  onClick={async () => {
+                    try {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(step.testAccountEmail);
+                      }
+                      toast.success('Copied Test Account Email', { description: step.testAccountEmail });
+                    } catch {
+                      toast.error('Clipboard Copy Blocked');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-500/40 bg-slate-900/90 text-amber-200 hover:bg-amber-500/20 transition cursor-pointer"
+                >
+                  <Copy className="h-3 w-3" />
+                  <span>Copy Email</span>
+                </button>
               </div>
 
               {/* Zone 2: Checklist Bullets */}

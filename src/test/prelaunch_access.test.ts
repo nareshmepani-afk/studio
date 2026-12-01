@@ -479,5 +479,76 @@ describe('Unified Pre-Launch Access Engine, Auth Gate & Admin CRUD', () => {
     expect(getJson.mode).toBe('RESTRICTED');
     expect(typeof getJson.isProduction).toBe('boolean');
     expect(getJson.counts).toEqual({ total: 2, testers: 1, waitlist: 1 });
+    expect(flipJson.inviteUrl).toContain('/register?email=asha%40example.com');
+  });
+
+  it('MW-451 follow-up: mints 7-day signed Staging invite link, sends Tester Invite email via injected sender, and unlocks /staging-lock with active TESTER email while blocking WAITLIST', async () => {
+    vi.stubEnv('NEXT_PUBLIC_FIREBASE_PROJECT_ID', 'memory-weaver-dev');
+    vi.stubEnv('GCLOUD_PROJECT', 'memory-weaver-dev');
+
+    const { dispatchPrelaunchTesterInviteEmail } = await import('@/lib/prelaunchInviteEmail');
+    const { verifySignedStagingInviteToken } = await import('@/lib/stagingAuth');
+
+    const sendSpy = vi.fn().mockResolvedValue({ data: { id: 'msg_test_451' }, error: null });
+    const inviteRes = await dispatchPrelaunchTesterInviteEmail({
+      email: 'invited.tester@example.com',
+      name: 'Invited Tester',
+      isStaging: true,
+      sendFn: sendSpy,
+    });
+
+    expect(inviteRes.sent).toBe(true);
+    expect(inviteRes.status).toBe('DELIVERED');
+    expect(sendSpy).toHaveBeenCalledTimes(1);
+
+    const parsedUrl = new URL(inviteRes.inviteUrl);
+    expect(parsedUrl.origin).toBe('https://dev.memoryweaver.studio');
+    expect(parsedUrl.pathname).toBe('/register');
+    expect(parsedUrl.searchParams.get('email')).toBe('invited.tester@example.com');
+    const stageToken = parsedUrl.searchParams.get('stage_token');
+    expect(stageToken).toBeTruthy();
+    expect(await verifySignedStagingInviteToken(stageToken)).toBe(true);
+
+    // /api/auth/staging-unlock accepts active TESTER email and rejects WAITLIST email
+    const memDb = createMemoryFirestore({
+      prelaunch_list: {
+        [emailToPrelaunchDocId('invited.tester@example.com')]: {
+          email: 'invited.tester@example.com',
+          isTester: true,
+          status: 'TESTER',
+        },
+        [emailToPrelaunchDocId('waitlist.only@example.com')]: {
+          email: 'waitlist.only@example.com',
+          isTester: false,
+          status: 'WAITLIST',
+        },
+      },
+    });
+
+    vi.doMock('@/lib/firebase-admin', () => ({ adminDb: memDb, adminAuth: null }));
+    const { POST: unlockPost, resetStagingUnlockRateLimitForTests } = await import(
+      '@/app/api/auth/staging-unlock/route'
+    );
+    resetStagingUnlockRateLimitForTests();
+
+    const blockedWaitlist = await unlockPost(
+      new Request('https://dev.memoryweaver.studio/api/auth/staging-unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: 'waitlist.only@example.com' }),
+      }) as any
+    );
+    expect(blockedWaitlist.status).toBe(401);
+
+    const allowedTester = await unlockPost(
+      new Request('https://dev.memoryweaver.studio/api/auth/staging-unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: 'Invited.Tester@Example.com' }),
+      }) as any
+    );
+    expect(allowedTester.status).toBe(200);
+    const allowedBody = await allowedTester.json();
+    expect(allowedBody.unlockedTesterEmail).toBe('invited.tester@example.com');
   });
 });

@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { serverLog } from '@/utils/telemetry/serverLogger';
 import { logToDb } from '@/utils/telemetry/dbLogger';
+import { incrementAnalyticsMetric } from '@/utils/telemetry/analyticsCounter';
+import {
+  isAllowedAnalyticsMetric,
+  resolveMetricForActionTag,
+  sanitizeStringValue,
+  sanitizeTelemetryPayload,
+} from '@/lib/telemetry/privacySafeAnalytics';
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,9 +25,12 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Direct the event directly into serverLog (GCP Cloud Logging)
+    const sanitizedMessage = sanitizeStringValue(String(message), 160);
+    const sanitizedStructPayload = sanitizeTelemetryPayload(structPayload);
+
+    // Direct the privacy-scrubbed event into serverLog (GCP Cloud Logging)
     serverLog({
-      message,
+      message: sanitizedMessage,
       severity,
       userContext: {
         userId: userContext.userId || null,
@@ -29,19 +39,33 @@ export async function POST(request: NextRequest) {
       loggingContext: {
         traceId,
       },
-      structPayload,
+      structPayload: sanitizedStructPayload,
     });
 
     // Forward elevated alerts (WARNING, ERROR, CRITICAL) to Firestore system_logs for live ops console.
     // Routine client INFO events (e.g. typing, autosave, clicks) stream exclusively to serverLog
-    // to prevent high-frequency write churn and eliminate log chatter in Live Gateway Logs.
+    // to prevent high-frequency write churn and eliminate log chatter in Live Gateway Logs (FIX-MW-173).
     const mappedSeverity = 
       severity === 'WARNING' ? 'WARNING' :
       severity === 'ERROR' ? 'ERROR' :
       severity === 'CRITICAL' ? 'CRITICAL' : 'INFO';
       
     if (mappedSeverity !== 'INFO') {
-      await logToDb(`[ClientTelemetry] ${message}`, mappedSeverity);
+      await logToDb(`[ClientTelemetry] ${sanitizedMessage}`, mappedSeverity);
+    }
+
+    // Lightweight privacy-safe daily counter increment (bounded metric keys only; zero PII/prose)
+    const explicitMetric = sanitizedStructPayload.metricKey;
+    const resolvedMetric = isAllowedAnalyticsMetric(explicitMetric)
+      ? explicitMetric
+      : resolveMetricForActionTag(sanitizedMessage, mappedSeverity);
+
+    if (resolvedMetric) {
+      const appVersion =
+        typeof sanitizedStructPayload.version === 'string'
+          ? sanitizedStructPayload.version
+          : null;
+      void incrementAnalyticsMetric(resolvedMetric, appVersion);
     }
 
     return NextResponse.json({ success: true }, { status: 200 });

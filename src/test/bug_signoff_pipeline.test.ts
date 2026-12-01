@@ -5,7 +5,9 @@ import {
   deriveBugCardPresentation,
   doesCommitShaMatchLive,
   formatPlaneBrowseUrl,
+  requiresExplicitResourceOwnerAccount,
   sanitizeBugDeepLinkRoute,
+  validateBugReportTestAccount,
   type BugReportRecord,
 } from '@/lib/bugReports';
 import { BugTriageConsole } from '@/components/admin/BugTriageConsole';
@@ -139,10 +141,17 @@ describe('Option B Fast Sign-Off Queue & /admin/qa-Grade Sign-Off Cards (MW-432)
     expect(getByTestId('signoff-card-bug_1795020000_abc123')).toBeDefined();
     expect(queryByTestId('bug-report-card-bug_1795020000_abc123')).toBeNull();
 
-    // Human title, numbered steps, interactive assertion checkboxes, and collapsed engineering metadata
+    // Human title, numbered steps, visible Test Account banner, interactive assertion checkboxes, and collapsed engineering metadata
     expect(getByTestId('bug-card-title-bug_1795020000_abc123').textContent).toBe(
       'Soundstage Header Badges & Hover Tooltips'
     );
+    expect(getByTestId('bug-test-account-bug_1795020000_abc123').textContent).toContain(
+      'nareshmepani@googlemail.com'
+    );
+    expect(getByTestId('bug-test-account-bug_1795020000_abc123').textContent).toContain(
+      'dNq8qhzsz1WPpRarKwJBe5EpQYX2'
+    );
+    expect(getByTestId('copy-test-email-bug_1795020000_abc123')).toBeDefined();
     expect(queryByTestId('eng-meta-panel-bug_1795020000_abc123')).toBeNull();
     const check0 = getByTestId('bug-assertion-check-bug_1795020000_abc123-0') as HTMLInputElement;
     expect(check0.checked).toBe(false);
@@ -288,12 +297,96 @@ describe('Option B Fast Sign-Off Queue & /admin/qa-Grade Sign-Off Cards (MW-432)
     });
   });
 
-  it('(1B) injectFounderSignOffBanner injects the live Sign-Off Queue counter & link into /admin/qa HTML without mutating card anchors', () => {
+  it('(1B) injectFounderSignOffBanner injects the live Sign-Off Queue counter, Test Account pill, & link into /admin/qa HTML without mutating card anchors', () => {
     const sampleHtml = '<!DOCTYPE html><html><body class="min-h-screen"><header>HUD</header></body></html>';
     const injected = injectFounderSignOffBanner(sampleHtml);
     expect(injected).toContain('id="mw-founder-signoff-bridge-banner"');
     expect(injected).toContain('href="/admin?suite=bugs"');
     expect(injected).toContain("fetch('/api/admin/bugs'");
+    expect(injected).toContain('nareshmepani@hotmail.com');
+    expect(injected).toContain('TQdB395kXxaAGPhFxk1LVWuT8cg2');
     expect(injected).toContain('<header>HUD</header>');
+  });
+
+  it('enforces the mandatory /admin Test Account & UID rule across validators, POST /api/admin/bugs, FounderInbox, DryRun, and Decisions', async () => {
+    // 1. Resource-owner route detection & fail-closed validator
+    expect(requiresExplicitResourceOwnerAccount('/studio/production/YMUAxOUHG1uGRvEt72rS')).toBe(true);
+    expect(requiresExplicitResourceOwnerAccount('/cinema/tv?id=ey96djU6qR1BrDGnvZwp')).toBe(true);
+    expect(requiresExplicitResourceOwnerAccount('/studio/fireside?id=tVXxRw1UwRdqlyWgUICb')).toBe(true);
+    expect(requiresExplicitResourceOwnerAccount('/studio/fireside?id=part-1-scene-1')).toBe(false);
+    expect(requiresExplicitResourceOwnerAccount('/studio')).toBe(false);
+    expect(requiresExplicitResourceOwnerAccount('/admin?suite=bugs')).toBe(false);
+
+    expect(
+      validateBugReportTestAccount({
+        path: '/studio/production/YMUAxOUHG1uGRvEt72rS',
+        userEmail: '',
+        userId: 'founder',
+      }).valid
+    ).toBe(false);
+    expect(
+      validateBugReportTestAccount({
+        path: '/studio/production/YMUAxOUHG1uGRvEt72rS',
+        userEmail: 'nareshmepani+20261130-2137@yahoo.com',
+        userId: 'O6mengyML9cX4ylcpqe042XGs2Q2',
+      }).valid
+    ).toBe(true);
+
+    // 2. deriveBugCardPresentation auto-prepends Step 1 Sign-In instruction when testSteps omit the email
+    const derived = deriveBugCardPresentation({
+      reportId: 'bug_mw_453',
+      path: '/studio/production/YMUAxOUHG1uGRvEt72rS',
+      userEmail: 'nareshmepani+20261130-2137@yahoo.com',
+      userId: 'O6mengyML9cX4ylcpqe042XGs2Q2',
+      description: 'First memory layout check',
+      testSteps: ['Open https://dev.memoryweaver.studio/studio/production/YMUAxOUHG1uGRvEt72rS.'],
+      environmentHost: 'https://dev.memoryweaver.studio',
+    });
+    expect(derived.testAccountEmail).toBe('nareshmepani+20261130-2137@yahoo.com');
+    expect(derived.testAccountUserId).toBe('O6mengyML9cX4ylcpqe042XGs2Q2');
+    expect(derived.testSteps[0]).toContain('nareshmepani+20261130-2137@yahoo.com');
+    expect(derived.testSteps[0]).toContain('O6mengyML9cX4ylcpqe042XGs2Q2');
+
+    // 3. FounderDryRunConsole renders Test Account + UID + Copy Email on every card
+    const { FounderDryRunConsole, FOUNDER_DRY_RUN_STEPS } = await import('@/components/admin/FounderDryRunConsole');
+    global.fetch = vi.fn(async () => new Response(JSON.stringify({ commitSha: '3f8eeb3' }), { status: 200 })) as any;
+    const dryRunRender = render(React.createElement(FounderDryRunConsole));
+    for (const step of FOUNDER_DRY_RUN_STEPS) {
+      const badge = dryRunRender.getByTestId(`DRY_RUN_TEST_ACCOUNT_${step.id}`);
+      expect(badge.textContent).toContain(step.testAccountEmail);
+      expect(badge.textContent).toContain(step.testAccountUserId);
+      expect(dryRunRender.getByTestId(`DRY_RUN_COPY_EMAIL_${step.id}`)).toBeDefined();
+    }
+    dryRunRender.unmount();
+
+    // 4. FounderDecisionForm renders explicit Admin Session / Account badge on every decision card
+    const { FounderDecisionForm } = await import('@/components/admin/FounderDecisionForm');
+    global.fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          decisions: [
+            {
+              id: 'dec-test-1',
+              order: 1,
+              title: 'Test Decision',
+              context: 'Context',
+              recommendedOptionId: 'opt-a',
+              selectedOptionId: 'opt-a',
+              status: 'PENDING',
+              options: [{ id: 'opt-a', label: 'Option A', summary: 'Summary A' }],
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    ) as any;
+    const decRender = render(React.createElement(FounderDecisionForm));
+    await waitFor(() => {
+      expect(decRender.getByTestId('DECISION_ACCOUNT_dec-test-1').textContent).toContain(
+        'nareshmepani@googlemail.com'
+      );
+    });
+    decRender.unmount();
   });
 });

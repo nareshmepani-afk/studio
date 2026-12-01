@@ -120,6 +120,52 @@ function checkRateLimit(ip: string): boolean {
   return true;
 }
 
+const NOINDEX_PATH_PREFIXES = [
+  '/share',
+  '/unboxing',
+  '/review',
+  '/studio',
+  '/dashboard',
+  '/admin',
+  '/settings',
+  '/requests',
+  '/create',
+  '/add-memory',
+  '/staging-lock',
+  '/forgot-password',
+  '/auth/',
+  '/remote',
+  '/director',
+  '/interviewer',
+  '/archive',
+  '/dev',
+  '/cinema/tv',
+];
+
+export function shouldApplyNoIndexHeader(
+  pathname: string,
+  searchParams: URLSearchParams,
+  isStagingHost: boolean
+): boolean {
+  if (isStagingHost) return true;
+  if (pathname === '/cinema' && searchParams.has('id')) return true;
+  return NOINDEX_PATH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`)
+  );
+}
+
+function withRobotsGuard(
+  res: NextResponse,
+  pathname: string,
+  searchParams: URLSearchParams,
+  isStagingHost: boolean
+): NextResponse {
+  if (shouldApplyNoIndexHeader(pathname, searchParams, isStagingHost)) {
+    res.headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+  return res;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -225,6 +271,7 @@ export async function middleware(request: NextRequest) {
         }
         const lockResponse = NextResponse.redirect(lockUrl);
         lockResponse.headers.set('x-trace-id', traceId);
+        lockResponse.headers.set('X-Robots-Tag', 'noindex, nofollow');
         return lockResponse;
       }
     }
@@ -411,15 +458,8 @@ export async function middleware(request: NextRequest) {
 
   response.headers.set('x-trace-id', traceId);
 
-  // X-Robots-Tag: Prevent search engines from indexing private screening routes
-  const hasScreeningId = request.nextUrl.searchParams.has('id');
-  if (
-    (pathname === '/cinema' && hasScreeningId) ||
-    (pathname === '/cinema/tv' && hasScreeningId) ||
-    pathname.startsWith('/share/')
-  ) {
-    response.headers.set('X-Robots-Tag', 'noindex, nofollow');
-  }
+  // X-Robots-Tag: Prevent search & AI engines from indexing staging or private/screening/voucher routes
+  withRobotsGuard(response, pathname, request.nextUrl.searchParams, isStagingHost);
 
   return response;
 }

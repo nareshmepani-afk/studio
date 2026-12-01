@@ -209,6 +209,7 @@ export function BugTriageConsole() {
     const md = [
       `### ${planeKey} — ${meta.title}`,
       `- **Status:** ${r.status} | **Commit:** ${r.fixedInCommitSha || liveCommitSha || 'N/A'}`,
+      `- **Test Account:** ${meta.testAccountSummary}`,
       `- **Test Route:** ${meta.fullTestUrl}`,
       '',
       '**Test Steps:**',
@@ -469,16 +470,53 @@ export function BugTriageConsole() {
           </ol>
         </div>
 
-        {/* GOVERNANCE & FULLY-QUALIFIED ROUTE BAR */}
-        <div className="rounded-xl bg-slate-950/80 border border-slate-800/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
-          <span className="truncate">
-            Route: <strong className="text-slate-200">{meta.fullTestUrl}</strong>
-          </span>
-          {r.fixedInCommitSha && (
-            <span>
-              Target Commit: <strong className="text-sky-300">{r.fixedInCommitSha}</strong>
+        {/* GOVERNANCE, TEST ACCOUNT & FULLY-QUALIFIED ROUTE BAR */}
+        <div className="rounded-xl bg-slate-950/80 border border-slate-800/90 px-4 py-3 space-y-2 text-xs font-mono text-slate-400">
+          <div
+            data-testid={`bug-test-account-${r.reportId}`}
+            className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80"
+          >
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 font-bold uppercase tracking-wider text-[10px]">
+                Test Account
+              </span>
+              <strong className="text-white break-all">{meta.testAccountEmail}</strong>
+              {meta.testAccountUserId && (
+                <span className="text-slate-400">
+                  • UID: <strong className="text-slate-200">{meta.testAccountUserId}</strong>
+                </span>
+              )}
+            </div>
+            {meta.testAccountEmail.includes('@') && (
+              <button
+                type="button"
+                data-testid={`copy-test-email-${r.reportId}`}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard?.writeText(meta.testAccountEmail);
+                    toast.success(`Copied test email: ${meta.testAccountEmail}`);
+                  } catch {
+                    toast.error('Clipboard copy unavailable');
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-200 text-[11px] font-semibold transition cursor-pointer shrink-0"
+              >
+                <Copy className="h-3 w-3 text-amber-400" />
+                <span>Copy Email</span>
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="truncate">
+              Route: <strong className="text-slate-200">{meta.fullTestUrl}</strong>
             </span>
-          )}
+            {r.fixedInCommitSha && (
+              <span>
+                Target Commit: <strong className="text-sky-300">{r.fixedInCommitSha}</strong>
+              </span>
+            )}
+          </div>
         </div>
 
         {/* VERIFICATION STEPS & ASSERTIONS CHECKBOXES (Matching /admin/qa) */}
@@ -875,7 +913,7 @@ export function BugTriageConsole() {
                     </span>
                   </div>
                   <p className="text-xs text-slate-400">
-                    Open this route once and step through {groupItems.length === 1 ? 'this card' : `all ${groupItems.length} cards`} in sequence.
+                    Sign in as <strong className="text-amber-200 font-mono">{firstMeta.testAccountSummary}</strong> — open this route once and step through {groupItems.length === 1 ? 'this card' : `all ${groupItems.length} cards`} in sequence.
                   </p>
                 </div>
 

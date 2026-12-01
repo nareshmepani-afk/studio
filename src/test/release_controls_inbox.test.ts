@@ -1233,6 +1233,14 @@ describe('Option B: Founder Inbox & Red/Amber Release Controls', () => {
 
       // 0 Low-Drag (AMBER) pill is cleanly hidden when amber === 0
       expect(screen.queryByTestId('INBOX_JUMP_AMBER')).toBeNull();
+      // Mandatory /admin Test Account & Session badges render on both Release Controls and Ready-for-Sign-Off bug cards
+      expect(screen.getByTestId(`CONTROL_TEST_ACCOUNT_${prodCard.id}`)).toHaveTextContent(
+        'nareshmepani@googlemail.com'
+      );
+      expect(screen.getByTestId('inbox-bug-test-account-bug_jump_1')).toHaveTextContent(
+        'founder@example.com'
+      );
+      expect(screen.getByTestId('inbox-copy-test-email-bug_jump_1')).toBeInTheDocument();
       // Freshness indicator shows deep-verified status for matching build
       expect(screen.getByTestId('ADMIN_HEALTH_DEEP_FRESHNESS')).toHaveTextContent(
         'Build f6327e7 Deep-Verified'

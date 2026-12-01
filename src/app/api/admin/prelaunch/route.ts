@@ -15,6 +15,10 @@ import {
   type PrelaunchMode,
   type PrelaunchStatus,
 } from '@/lib/prelaunch';
+import {
+  buildPrelaunchTesterInviteUrl,
+  dispatchPrelaunchTesterInviteEmail,
+} from '@/lib/prelaunchInviteEmail';
 
 export const dynamic = 'force-dynamic';
 
@@ -199,8 +203,21 @@ export async function PATCH(req: Request) {
 
       await ref.set(updatedEntry, { merge: true });
 
+      let emailDispatch = null;
+      if (nextTester && body.sendInviteEmail !== false) {
+        emailDispatch = await dispatchPrelaunchTesterInviteEmail({
+          email: resolvedEmail,
+          name: updatedEntry.name,
+        });
+      }
+
       return NextResponse.json(
-        { success: true, entry: updatedEntry },
+        {
+          success: true,
+          entry: updatedEntry,
+          inviteUrl: emailDispatch?.inviteUrl || null,
+          emailDispatch,
+        },
         { headers: NO_STORE_HEADERS }
       );
     }
@@ -238,6 +255,42 @@ export async function POST(req: Request) {
     const adminEmail = authResult.session.email || 'admin';
     const now = Date.now();
     const listCol = adminDb.collection(PRELAUNCH_LIST_COLLECTION);
+
+    if (body.action === 'mint_invite_link' || body.action === 'send_invite') {
+      const targetEmail = normalizePrelaunchEmail(body.email || '');
+      if (!isValidEmailAddress(targetEmail)) {
+        return NextResponse.json(
+          { success: false, error: 'Valid email address is required' },
+          { status: 400 }
+        );
+      }
+      const targetName = typeof body.name === 'string' ? body.name.trim() : '';
+
+      if (body.action === 'mint_invite_link') {
+        const inviteUrl = await buildPrelaunchTesterInviteUrl({
+          email: targetEmail,
+          name: targetName,
+        });
+        return NextResponse.json(
+          { success: true, email: targetEmail, inviteUrl },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
+
+      const emailDispatch = await dispatchPrelaunchTesterInviteEmail({
+        email: targetEmail,
+        name: targetName,
+      });
+      return NextResponse.json(
+        {
+          success: true,
+          email: targetEmail,
+          inviteUrl: emailDispatch.inviteUrl,
+          emailDispatch,
+        },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
 
     if (typeof body.bulkText === 'string') {
       const parsed = parseBulkEmailsInput(body.bulkText);
@@ -328,8 +381,21 @@ export async function POST(req: Request) {
 
     await ref.set(entry, { merge: true });
 
+    let emailDispatch = null;
+    if (asTester && body.sendInviteEmail !== false) {
+      emailDispatch = await dispatchPrelaunchTesterInviteEmail({
+        email: normEmail,
+        name: entry.name,
+      });
+    }
+
     return NextResponse.json(
-      { success: true, entry },
+      {
+        success: true,
+        entry,
+        inviteUrl: emailDispatch?.inviteUrl || null,
+        emailDispatch,
+      },
       { headers: NO_STORE_HEADERS }
     );
   } catch (err: any) {

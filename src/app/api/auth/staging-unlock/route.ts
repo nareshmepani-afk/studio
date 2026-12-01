@@ -8,6 +8,11 @@ import {
 } from '@/lib/stagingAuth';
 import { adminDb } from '@/lib/firebase-admin';
 import { normaliseVoucherCode } from '@/lib/voucherTokens';
+import {
+  emailToPrelaunchDocId,
+  isValidEmailAddress,
+  normalizePrelaunchEmail,
+} from '@/lib/prelaunch-shared';
 
 const MAX_FAILED_ATTEMPTS = 8;
 const LOCKOUT_WINDOW_MS = 5 * 60 * 1000; // 5 minutes
@@ -65,6 +70,7 @@ export async function POST(req: NextRequest) {
     }
 
     let isValid = false;
+    let unlockedTesterEmail: string | null = null;
     if (stageToken) {
       isValid = await verifySignedStagingInviteToken(stageToken, now);
     } else {
@@ -96,6 +102,28 @@ export async function POST(req: NextRequest) {
           console.warn('[StagingUnlock] Voucher verification fallback skipped:', voucherErr);
         }
       }
+
+      // MW-451: Accept invited active Tester emails in prelaunch_list (or whitelisted admin_users)
+      if (!isValid && enteredPasscode.includes('@') && isValidEmailAddress(enteredPasscode) && adminDb) {
+        try {
+          const normEmail = normalizePrelaunchEmail(enteredPasscode);
+          const prelaunchDocId = emailToPrelaunchDocId(normEmail);
+          const testerSnap = await adminDb.collection('prelaunch_list').doc(prelaunchDocId).get();
+          const testerData = testerSnap.exists ? testerSnap.data() : null;
+          if (testerData && (Boolean(testerData.isTester) || testerData.status === 'TESTER')) {
+            isValid = true;
+            unlockedTesterEmail = normEmail;
+          } else {
+            const adminSnap = await adminDb.collection('admin_users').doc(normEmail).get();
+            if (adminSnap.exists) {
+              isValid = true;
+              unlockedTesterEmail = normEmail;
+            }
+          }
+        } catch (testerErr) {
+          console.warn('[StagingUnlock] Tester email verification fallback skipped:', testerErr);
+        }
+      }
     }
 
     if (!isValid) {
@@ -118,6 +146,7 @@ export async function POST(req: NextRequest) {
     const response = NextResponse.json({
       success: true,
       message: 'Staging sandbox access granted',
+      ...(unlockedTesterEmail ? { unlockedTesterEmail } : {}),
     });
 
     const isSecure =

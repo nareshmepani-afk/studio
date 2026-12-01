@@ -1,9 +1,11 @@
 import { getStagingAdmin } from './lib/stagingAdmin';
 import { loadPlaneEnv, createPlaneIssue, updatePlaneIssueState } from './lib/planeClient';
 import {
+  deriveBugCardPresentation,
   generateBugReportId,
   isValidBugReportStatus,
   sanitizeBugDeepLinkRoute,
+  validateBugReportTestAccount,
   type BugReportRecord,
   type BugReportStatus,
 } from '../src/lib/bugReports';
@@ -19,6 +21,7 @@ export function formatBugReportForPlane(report: Partial<BugReportRecord>): {
     `**Trace ID:** ${report.traceId || 'N/A'}`,
     `**Status:** ${report.status || 'OPEN'}`,
     `**Route:** ${report.path || '/'}`,
+    `**Test Account:** ${deriveBugCardPresentation(report).testAccountSummary}`,
     `**Reporter:** ${report.userEmail || 'unauthenticated'} (${report.userId || 'guest'})`,
     `**Version:** ${report.appVersion || 'unknown'}`,
     ...(report.fixedInCommitSha ? [`**Fixed Commit SHA:** ${report.fixedInCommitSha}`] : []),
@@ -72,6 +75,15 @@ export async function readBugReports(argv: string[] = process.argv.slice(2)) {
     const verificationChecks = rawChecks ? rawChecks.split('||').map((c) => c.trim()).filter(Boolean) : undefined;
     const userEmail = readArgValue(argv, 'email') || 'nareshmepani@googlemail.com';
     const userId = readArgValue(argv, 'user-id') || 'founder_chat';
+
+    const accountCheck = validateBugReportTestAccount({
+      path: routePath,
+      userEmail,
+      userId,
+    });
+    if (!accountCheck.valid) {
+      throw new Error(accountCheck.error);
+    }
 
     const record: BugReportRecord = {
       reportId,
@@ -175,11 +187,14 @@ export async function readBugReports(argv: string[] = process.argv.slice(2)) {
   }
 
   for (const r of reports) {
+    const derived = deriveBugCardPresentation(r);
     console.log(`────────────────────────────────────────────────────────────`);
     console.log(`[${r.status}] ${r.reportId} | Plane: ${r.planeIssueId || 'UNLINKED'}${r.fixedInCommitSha ? ` | SHA: ${r.fixedInCommitSha}` : ''}`);
-    console.log(`Route: ${r.path} | Reporter: ${r.userEmail} (${r.userId}) | Trace: ${r.traceId}`);
+    console.log(`Route: ${r.path} | Test Account: ${derived.testAccountSummary} | Trace: ${r.traceId}`);
     console.log(`Description: ${r.description}`);
     if (r.resolutionNotes) console.log(`Resolution: ${r.resolutionNotes}`);
+    if (r.founderFeedback) console.log(`Founder Feedback: ${r.founderFeedback}`);
+    if (r.consoleLog) console.log(`Console Log: ${r.consoleLog}`);
   }
   console.log(`────────────────────────────────────────────────────────────\n`);
 

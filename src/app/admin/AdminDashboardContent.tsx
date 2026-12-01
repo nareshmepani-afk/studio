@@ -26,6 +26,7 @@ import { FounderDecisionForm } from '@/components/admin/FounderDecisionForm';
 import { FounderInboxConsole } from '@/components/admin/FounderInboxConsole';
 import { FounderDryRunConsole } from '@/components/admin/FounderDryRunConsole';
 import { UserDirectoryConsole } from '@/components/admin/UserDirectoryConsole';
+import { AdminPulseSummaryStrip } from '@/components/admin/AdminPulseSummaryStrip';
 import { Bug, Lock, ClipboardCheck, UserCog, Inbox, ExternalLink, PanelLeftClose, PanelLeftOpen, ChevronDown, ChevronRight, Film } from 'lucide-react';
 import { isProductionProject, STAGING_APP_URL } from '@/config/environment';
 import type { InboxBadgeCounts } from '@/lib/releaseControls';
@@ -253,6 +254,16 @@ export default function AdminDashboardContent() {
               <span className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold uppercase tracking-wider border bg-slate-900 border-slate-800 text-slate-500">
                 <span className="h-2 w-2 rounded-full bg-slate-700" />
                 EVALUATING ENVIRONMENT...
+              </span>
+            )}
+            {user?.email && (
+              <span
+                data-testid="ADMIN_ACTIVE_SESSION_BADGE"
+                title={user.uid ? `Active Browser Session · UID: ${user.uid}` : 'Active Browser Session'}
+                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900/90 border border-slate-700/80 text-slate-200 text-xs font-mono"
+              >
+                <span className="text-slate-400 uppercase text-[10px]">Session:</span>
+                <span className="text-amber-300 font-semibold">{user.email}</span>
               </span>
             )}
             <span className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-semibold">
@@ -647,6 +658,12 @@ export default function AdminDashboardContent() {
                 </p>
               </div>
             </section>
+
+            {/* Concise Privacy-Safe Aggregate Summary Readout */}
+            <AdminPulseSummaryStrip
+              isLiveProduction={isLiveProduction}
+              onNavigateSuite={(suite) => selectSuite(suite)}
+            />
 
             {/* Sub-Console Router */}
             <div>

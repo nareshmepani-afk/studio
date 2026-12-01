@@ -1,5 +1,9 @@
 import { useCallback, MouseEvent } from 'react';
 import { APP_VERSION } from '@/config/version';
+import {
+  sanitizeStringValue,
+  sanitizeTelemetryPayload,
+} from '@/lib/telemetry/privacySafeAnalytics';
 
 export type TelemetrySeverity = 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL';
 
@@ -69,16 +73,17 @@ export function useJourneyLogger(
       metadata: Record<string, any> = {},
       severity: TelemetrySeverity = 'INFO'
     ): Promise<void> => {
+      const sanitizedMeta = sanitizeTelemetryPayload(metadata);
       const payload: LogPayload = {
-        message: actionTag,
+        message: sanitizeStringValue(actionTag, 120),
         severity,
         userContext: {
           userId: userId || null,
           sessionId: sessionId || null,
         },
         structPayload: {
-          ...metadata,
-          version: metadata.version || APP_VERSION,
+          ...sanitizedMeta,
+          version: sanitizedMeta.version || APP_VERSION,
         },
       };
 
@@ -94,11 +99,16 @@ export function useJourneyLogger(
 
   const traceInteraction = useCallback(
     (e: MouseEvent<HTMLElement>) => {
-      const target = (e.target as HTMLElement).closest('[data-hotspot-id]');
+      const rawEl = e.target as HTMLElement | null;
+      if (!rawEl || typeof rawEl.closest !== 'function') return;
+      if (rawEl.closest('textarea, input, [contenteditable="true"]')) return;
+
+      const target = rawEl.closest('[data-hotspot-id]');
       if (!target) return;
 
       const hotspotId = target.getAttribute('data-hotspot-id');
-      const targetLabel = target.textContent?.trim() || '';
+      const rawLabel = target.textContent?.trim() || '';
+      const targetLabel = sanitizeStringValue(rawLabel, 48);
 
       logEvent(`HOTSPOT_INTERACTION_${hotspotId}`, {
         hotspotId,

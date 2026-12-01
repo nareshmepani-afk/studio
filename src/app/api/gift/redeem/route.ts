@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import { getSession } from '@/lib/session';
 import { upsertPrelaunchTesterForGift } from '@/lib/prelaunch';
+import { incrementAnalyticsMetric } from '@/utils/telemetry/analyticsCounter';
+import { APP_VERSION } from '@/config/version';
 import { GiftVoucherDocument, RedemptionResult } from '@/types/gift';
 
 export const dynamic = 'force-dynamic';
@@ -136,6 +138,8 @@ export async function POST(req: NextRequest) {
     } catch (syncErr) {
       console.warn('[GiftRedeem] Non-blocking prelaunch tester sync notice:', syncErr);
     }
+
+    void incrementAnalyticsMetric('tester_voucher_redeemed', APP_VERSION);
 
     return NextResponse.json({ success: true, ...result }, { headers: CORS_HEADERS });
 

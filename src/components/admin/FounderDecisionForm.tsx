@@ -378,6 +378,12 @@ export function FounderDecisionForm() {
                         )}
                         {statusMeta.label}
                       </span>
+                      <span
+                        data-testid={`DECISION_ACCOUNT_${card.id}`}
+                        className="text-[11px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-200 border border-amber-500/30"
+                      >
+                        Test / Admin Account: nareshmepani@googlemail.com (Admin Hub MFA)
+                      </span>
                     </div>
                     <h4 className="text-lg font-bold text-white">{card.title}</h4>
                     <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">

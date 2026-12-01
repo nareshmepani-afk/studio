@@ -11,6 +11,7 @@ import {
   KeyRound,
   Link2,
   Lock,
+  Mail,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -290,14 +291,81 @@ export function PrelaunchAccessConsole({ isProduction: isProductionProp }: Prela
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to update Tester status');
       }
-      toast.success(
-        nextTester
-          ? `${entry.email} promoted to active Tester`
-          : `${entry.email} moved back to Waitlist`
-      );
+      if (nextTester) {
+        const sentNote =
+          data.emailDispatch?.sent
+            ? 'Invite email sent with 1-click access link.'
+            : '1-click invite link ready (use Copy Link or Send Invite).';
+        toast.success(`${entry.email} promoted to active Tester`, {
+          description: sentNote,
+        });
+      } else {
+        toast.success(`${entry.email} moved back to Waitlist`);
+      }
     } catch (err: any) {
       toast.error('Tester Switch Failed', { description: err?.message });
       fetchRoster();
+    } finally {
+      setTogglingKey(null);
+    }
+  };
+
+  const handleCopyTesterInviteLink = async (entry: PrelaunchEntry) => {
+    try {
+      const res = await fetch('/api/admin/prelaunch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'mint_invite_link',
+          email: entry.email,
+          name: entry.name || '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.inviteUrl) {
+        throw new Error(data.error || 'Failed to generate tester invite link');
+      }
+      await navigator.clipboard?.writeText(data.inviteUrl);
+      toast.success('1-Click Tester Invite Link Copied', {
+        description: data.inviteUrl,
+      });
+    } catch (err: any) {
+      toast.error('Could Not Copy Invite Link', { description: err?.message });
+    }
+  };
+
+  const handleSendTesterInviteEmail = async (entry: PrelaunchEntry) => {
+    setTogglingKey(entry.emailKey);
+    try {
+      const res = await fetch('/api/admin/prelaunch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'send_invite',
+          email: entry.email,
+          name: entry.name || '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to send tester invitation email');
+      }
+      if (data.inviteUrl) {
+        await navigator.clipboard?.writeText(data.inviteUrl).catch(() => {});
+      }
+      if (data.emailDispatch?.sent) {
+        toast.success(`Invite Email Sent to ${entry.email}`, {
+          description: '1-click Staging bypass & pre-filled registration link delivered (and copied to clipboard).',
+        });
+      } else {
+        toast.info(`Invite Link Copied for ${entry.email}`, {
+          description:
+            data.emailDispatch?.error ||
+            'Email simulated in local mode — 1-click invite link copied to clipboard.',
+        });
+      }
+    } catch (err: any) {
+      toast.error('Invite Dispatch Failed', { description: err?.message });
     } finally {
       setTogglingKey(null);
     }
@@ -316,15 +384,27 @@ export function PrelaunchAccessConsole({ isProduction: isProductionProp }: Prela
           name: singleName.trim(),
           isTester: singleAsTester,
           status: singleAsTester ? 'TESTER' : 'WAITLIST',
+          sendInviteEmail: singleAsTester,
         }),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to save entry');
       }
+      if (data.inviteUrl) {
+        await navigator.clipboard?.writeText(data.inviteUrl).catch(() => {});
+      }
       setSingleEmail('');
       setSingleName('');
-      toast.success(`Saved ${data.entry.email} as ${data.entry.status}`);
+      if (singleAsTester) {
+        toast.success(`Saved ${data.entry.email} as TESTER`, {
+          description: data.emailDispatch?.sent
+            ? '1-click invite email sent (and invite link copied to clipboard).'
+            : '1-click invite link copied to clipboard.',
+        });
+      } else {
+        toast.success(`Saved ${data.entry.email} as ${data.entry.status}`);
+      }
       await fetchRoster();
     } catch (err: any) {
       toast.error('Could Not Add Email', { description: err?.message });
@@ -799,7 +879,34 @@ export function PrelaunchAccessConsole({ isProduction: isProductionProp }: Prela
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {entry.isTester && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleCopyTesterInviteLink(entry)}
+                          data-testid={`PRELAUNCH_COPY_INVITE_${entry.email}`}
+                          title={`Copy 1-click registration link for ${entry.email}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-700 bg-slate-900/80 hover:border-indigo-400/50 text-slate-200 hover:text-indigo-200 text-xs font-semibold transition cursor-pointer"
+                        >
+                          <Link2 className="h-3.5 w-3.5 text-indigo-400" />
+                          <span>Copy Link</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleSendTesterInviteEmail(entry)}
+                          data-testid={`PRELAUNCH_SEND_INVITE_${entry.email}`}
+                          title={`Send 1-click invitation email to ${entry.email}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200 text-xs font-semibold transition cursor-pointer"
+                        >
+                          <Mail className="h-3.5 w-3.5 text-amber-400" />
+                          <span>Send Invite</span>
+                        </button>
+                      </>
+                    )}
+
                     <button
                       type="button"
                       role="switch"

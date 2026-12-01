@@ -6,6 +6,7 @@ import {
   generateBugReportId,
   isValidBugReportStatus,
   sanitizeBugDeepLinkRoute,
+  validateBugReportTestAccount,
   type BugReportRecord,
 } from '@/lib/bugReports';
 import {
@@ -109,12 +110,28 @@ export async function POST(req: Request) {
     const testSteps = sanitizeStringList(body.testSteps);
     const verificationChecks = sanitizeStringList(body.verificationChecks);
 
+    const resolvedRoute = sanitizeBugDeepLinkRoute(body.path);
+    const explicitUserEmail = typeof body.userEmail === 'string' ? body.userEmail.trim() : '';
+    const explicitUserId = typeof body.userId === 'string' ? body.userId.trim() : '';
+
+    const accountCheck = validateBugReportTestAccount({
+      path: resolvedRoute,
+      userEmail: explicitUserEmail,
+      userId: explicitUserId,
+    });
+    if (!accountCheck.valid) {
+      return NextResponse.json({ success: false, error: accountCheck.error }, { status: 400 });
+    }
+
+    const resolvedUserId = (explicitUserId || authResult.session.uid || 'founder').trim().slice(0, 120);
+    const resolvedUserEmail = (explicitUserEmail || authResult.session.email || 'admin@memoryweaver.studio').trim().slice(0, 160);
+
     const record: BugReportRecord = {
       reportId,
       traceId: String(body.traceId || `chat_${now}`).trim().slice(0, 120),
-      userId: String(body.userId || authResult.session.uid || 'founder').trim().slice(0, 120),
-      userEmail: String(body.userEmail || authResult.session.email || 'admin@memoryweaver.studio').trim().slice(0, 160),
-      path: sanitizeBugDeepLinkRoute(body.path),
+      userId: resolvedUserId,
+      userEmail: resolvedUserEmail,
+      path: resolvedRoute,
       appVersion: String(body.appVersion || 'v1.1.0-beta').trim().slice(0, 64),
       userAgent: String(body.userAgent || 'Chat Triage CLI').trim().slice(0, 240),
       ...(body.title ? { title: String(body.title).trim().slice(0, 200) } : {}),
