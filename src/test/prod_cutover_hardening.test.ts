@@ -543,4 +543,61 @@ describe('End-to-End Bug Progression Pipeline (Firestore + Admin API + Plane For
     vi.doUnmock('@/lib/session');
     vi.doUnmock('@/lib/firebaseAdmin');
   });
+
+  it('enforces .agents/AGENTS.md <= 24 KB zero-truncation cap, required rule anchors, verbatim archives, and post-compaction chat-health metrics', async () => {
+    const agentsPath = path.join(ROOT, '.agents', 'AGENTS.md');
+    const qaStandardPath = path.join(ROOT, 'docs', 'QA_GOVERNANCE_STANDARD.md');
+    const archivePath = path.join(ROOT, 'docs', 'archive', 'AGENTS_MILESTONES_AND_TEMPLATES_ARCHIVE.md');
+
+    expect(fs.existsSync(agentsPath)).toBe(true);
+    expect(fs.existsSync(qaStandardPath)).toBe(true);
+    expect(fs.existsSync(archivePath)).toBe(true);
+
+    const agentsRaw = fs.readFileSync(agentsPath, 'utf8');
+    const agentsBytes = Buffer.byteLength(agentsRaw, 'utf8');
+    expect(agentsBytes).toBeLessThanOrEqual(24 * 1024);
+    expect(agentsBytes).toBeLessThanOrEqual(22 * 1024);
+
+    const requiredAnchors = [
+      '# Rule: Systematic Probing & Diagnostic Discipline',
+      '# 15. Automated Plane.so Board Synchronization Rule',
+      '# 16. Mandatory Production-Ready Audit & Retrospective Rule',
+      '# 20. Mandatory UK English Orthography Standard',
+      '# 21. Model Triage, Protected Components & Token Economy Architecture',
+      '# 27. Dual-Sweep Cognitive Protocol',
+      '# 30. Interactive QA Standard, Deterministic Overrides & Truth Shield',
+      '30.11 Closed-Domain Biographical & Temporal Grounding Invariant',
+      '# 38. Dual-Surface Ingress & Device-Aware Pointer Guardrail',
+      '# 39. The Fireside Armchair Maximum-Functionality Mandate',
+      '# 41. Mandatory Dual-Surface Lockstep Synchronisation',
+      '# 45. Universal Lifecycle & Chromatic Taxonomy Standard',
+      '# 46. Universal Curriculum SSOT Invariant & Part-Parity Engine',
+      '# 48. Shared Narrative Primitives, Folio Tokens & Bidirectional Script Sync',
+      '# 49. Zero-Clipboard Agent Relay Protocol',
+      '# 50. The Adversarial Partner Mandate',
+      '# 51. The Explicit Provenance Protocol',
+      '# 62. Pre-Cutover Hardened Operational Invariants',
+    ];
+    for (const anchor of requiredAnchors) {
+      expect(agentsRaw).toContain(anchor);
+    }
+
+    // Verify verbatim archive & QA standard preserve extracted rules
+    expect(fs.readFileSync(qaStandardPath, 'utf8')).toContain(
+      '# 30. Mandatory Interactive QA Verification Artifact Standard'
+    );
+    expect(fs.readFileSync(archivePath, 'utf8')).toContain('# Deployment Milestones');
+
+    // Verify Step B post-compaction chat-health calculation
+    const { computeTranscriptWindowMetrics } = await import('../../scripts/chat-health');
+    const preChunk = JSON.stringify({ step_index: 1, type: 'GENERIC', payload: 'x'.repeat(700 * 1024) });
+    const checkpointLine = JSON.stringify({ step_index: 2, source: 'SYSTEM', type: 'CHECKPOINT', payload: 'summary' });
+    const postChunk = JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', payload: 'y'.repeat(40 * 1024) });
+    const sampleTranscript = [preChunk, checkpointLine, postChunk].join('\n');
+
+    const metrics = computeTranscriptWindowMetrics(sampleTranscript);
+    expect(metrics.compactionCount).toBe(1);
+    expect(metrics.diskTranscriptKb).toBeGreaterThanOrEqual(735);
+    expect(metrics.activeWindowKb).toBeLessThanOrEqual(50);
+  });
 });
