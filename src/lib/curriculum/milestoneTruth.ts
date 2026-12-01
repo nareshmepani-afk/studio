@@ -65,12 +65,20 @@ export function resolveMemoryMilestones(
     ))
   );
 
-  // Act III: Capture exists if actual media URL or recorded takes exist
+  // Act III: Capture exists if actual media URL or active recorded takes exist
   const hasVideoUrl = typeof memory.videoUrl === 'string' && memory.videoUrl.trim().length > 0;
   const hasAudioUrl = typeof (memory as any).audioUrl === 'string' && (memory as any).audioUrl.trim().length > 0;
   const takes = Array.isArray((memory as any).takes) ? (memory as any).takes : [];
+  const activeTakes = takes.filter((t: any) => {
+    if (!t || t.status === 'outtake' || t.status === 'purged') return false;
+    const explicitUrlFields = [t.mediaUrl, t.url, t.videoUrl, t.audioUrl].filter(
+      (v) => v !== undefined && v !== null
+    );
+    if (explicitUrlFields.length === 0) return true;
+    return explicitUrlFields.some((v) => typeof v === 'string' && v.trim().length > 0);
+  });
   const recordedSegments = Array.isArray((memory as any).recordedSegments) ? (memory as any).recordedSegments : [];
-  const hasTakes = takes.length > 0 || recordedSegments.length > 0;
+  const hasTakes = activeTakes.length > 0 || recordedSegments.length > 0;
 
   const hasRecordedMedia = Boolean(hasVideoUrl || hasAudioUrl || hasTakes);
 

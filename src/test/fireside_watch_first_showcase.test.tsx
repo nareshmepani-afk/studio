@@ -7,12 +7,15 @@ import { FiresideCinemaLightbox } from '@/components/fireside/FiresideCinemaLigh
 import { FiresideCompletedReelCard } from '@/components/fireside/FiresideCompletedReelCard';
 import { ChapterSpineRail } from '@/components/navigation/ChapterSpineRail';
 import FiresideStudioClient from '@/app/studio/fireside/FiresideStudioClient';
+import { isSceneCompleted } from '@/types/curriculum';
+import { resolveMemoryMilestones } from '@/lib/curriculum/milestoneTruth';
 
 let mockNextPendingSceneId = 'part-2-scene-3';
+let mockSearchParams = 'id=part-1-scene-1';
 let mockSceneMap: Record<string, any> = {};
 
 vi.mock('next/navigation', () => ({
-  useSearchParams: () => new URLSearchParams('id=part-1-scene-1'),
+  useSearchParams: () => new URLSearchParams(mockSearchParams),
   useRouter: () => ({
     push: vi.fn(),
     replace: vi.fn(),
@@ -122,6 +125,7 @@ describe('Fireside Watch-First Movie Stage, Origin-Aware Continuity Shield & Pha
 
   beforeEach(() => {
     window.scrollTo = vi.fn() as any;
+    mockSearchParams = 'id=part-1-scene-1';
     mockNextPendingSceneId = 'part-2-scene-3';
     mockSceneMap = {
       'part-1-scene-1': publishedSoundstageScene,
@@ -549,5 +553,85 @@ describe('Fireside Watch-First Movie Stage, Origin-Aware Continuity Shield & Pha
     render(<FiresideStudioClient />);
     expect(screen.getByTestId('HS_FIRESIDE_SAME_PART_NEXT_CARD')).toBeInTheDocument();
     expect(screen.queryByTestId('HS_FIRESIDE_SPINE_UP_NEXT_CARD')).toBeNull();
+  });
+
+  it('8. prevents false-positive Watch Take / Cinema Master Reel on unrecorded Act II woven drafts (tVXxRw1UwRdqlyWgUICb) and resets Lightbox 01:00 duration + phantom Play state when mediaUrl is absent', () => {
+    const unrecordedWovenScene = {
+      id: 'tVXxRw1UwRdqlyWgUICb',
+      sceneId: 'part-2-scene-4',
+      sceneTitle: 'Learning the Hard Way',
+      status: 'draft' as const,
+      currentStatus: 'ready_for_action' as const,
+      editingAuthority: 'desktop_locked' as const,
+      productionStage: 2,
+      actsCompleted: ['act1', 'act2', 'act3'] as const,
+      activeVision: 'original',
+      activeVisionLabel: 'Original Polished',
+      prose:
+        'Like every child growing up, one always dreams of what job they will do when they grow up. Obviously, as a Gujarati, a professional career is a must.',
+      takes: [],
+      videoUrl: null,
+      audioUrl: null,
+    };
+
+    // Media truth parity between mobile curriculum.ts and desktop Soundstage milestoneTruth.ts
+    expect(isSceneCompleted(unrecordedWovenScene as any)).toBe(false);
+    expect(
+      isSceneCompleted({
+        ...unrecordedWovenScene,
+        takes: [{ id: 'empty_t1', status: 'master', mediaUrl: '' } as any],
+      } as any)
+    ).toBe(false);
+
+    const milestones = resolveMemoryMilestones({
+      ...unrecordedWovenScene,
+      takes: [{ id: 'discarded_1', status: 'outtake', mediaUrl: 'https://example.com/old.webm' }],
+    });
+    expect(milestones.hasScript).toBe(true);
+    expect(milestones.hasWeave).toBe(true);
+    expect(milestones.hasRecordedMedia).toBe(false);
+
+    // Mount FiresideStudioClient directly on "Learning the Hard Way" (part-2-scene-4)
+    mockSearchParams = 'id=part-2-scene-4';
+    mockSceneMap['part-2-scene-4'] = unrecordedWovenScene;
+    const { unmount } = render(<FiresideStudioClient />);
+
+    // Must NOT enter Showcase Mode or show "Watch Take" on an unrecorded Act II woven scene
+    expect(screen.queryByTestId('HS_FIRESIDE_CAROUSEL_SHOWCASE_CARD')).toBeNull();
+    expect(screen.queryByTestId('HS_FIRESIDE_VAULT_TOOLS_PANEL')).toBeNull();
+    expect(screen.getByTestId('HS_FIRESIDE_BOTTOM_PRIMARY_CTA').textContent).toBe('Next: Record');
+    unmount();
+
+    // Lightbox guard: switching from a 60s (01:00) reel to an unrecorded scene resets 01:00 -> 00:00 and blocks phantom Play->Pause flip
+    const { rerender, container } = render(
+      <FiresideCinemaLightbox
+        isOpen={true}
+        onClose={vi.fn()}
+        sceneTitle="Crossroads and Choices"
+        mediaUrl="https://firebasestorage.googleapis.com/v0/b/memory-weaver-dev/o/reel.webm"
+        mediaMode="video"
+        durationSeconds={60}
+      />
+    );
+    expect(container.textContent).toContain('01:00');
+
+    rerender(
+      <FiresideCinemaLightbox
+        isOpen={true}
+        onClose={vi.fn()}
+        sceneTitle="Learning the Hard Way"
+        mediaUrl={null}
+        mediaMode="audio"
+        durationSeconds={0}
+      />
+    );
+    expect(container.textContent).not.toContain('01:00');
+    expect(container.textContent).toContain('No recorded audio or video take was found');
+
+    // Tapping Play with null mediaUrl must NOT flip button into phantom Pause state
+    const footerPlayBtn = screen.getByLabelText('Play');
+    fireEvent.click(footerPlayBtn);
+    expect(screen.queryByLabelText('Pause')).toBeNull();
+    expect(screen.getByLabelText('Play')).toBeInTheDocument();
   });
 });

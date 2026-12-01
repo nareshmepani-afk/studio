@@ -19,7 +19,16 @@ import { useAuth } from '@/hooks/useAuth';
 import { useJourneyLogger } from '@/hooks/telemetry/useJourneyLogger';
 import { useFiresideSync } from '@/hooks/useFiresideSync';
 import { useFoldableCanvas } from '@/hooks/useFoldableCanvas';
-import { useCurriculumVault, StoryMoodTag, isSceneCompleted, isSceneMasterProtected, resolveEditingAuthority, EditingAuthority } from '@/hooks/useCurriculumVault';
+import {
+  useCurriculumVault,
+  ALL_CURRICULUM_SCENES,
+  StoryMoodTag,
+  isSceneCompleted as isVaultSceneCompleted,
+  isSceneMasterProtected,
+  resolveEditingAuthority,
+  EditingAuthority,
+} from '@/hooks/useCurriculumVault';
+import { isSceneCompleted } from '@/types/curriculum';
 import { FiresideAuthHeader, isProductionHostname } from '@/components/fireside/FiresideAuthHeader';
 import { isProductionProject, isStagingProject, resolveProjectId } from '@/config/environment';
 import { MASTER_STORY_STRUCTURE, getSceneById, getPartForScene, resolveSceneFromPromptId } from '@/lib/curriculum/masterStoryStructure';
@@ -508,6 +517,41 @@ export default function FiresideStudioClient() {
   );
   const isCompleted = hasCompletedReel && !forceRecordMode && !isReviewingTake;
 
+  // Subtract unrecorded woven drafts (where actsCompleted has 'act2' from Act II Weave without media)
+  // while keeping useCurriculumVault.ts untouched.
+  const { effectiveRecordedCount, effectiveRecordedPercent, effectiveNextPendingSceneId } = useMemo(() => {
+    let falsePositiveDraftCount = 0;
+    let firstFalsePositiveSkippedId: string | null = null;
+    for (const scene of ALL_CURRICULUM_SCENES) {
+      const mem = scenes[scene.id] || (scene.promptId ? scenes[scene.promptId] : undefined);
+      if (mem && !isSceneCompleted(mem) && isVaultSceneCompleted(mem)) {
+        falsePositiveDraftCount += 1;
+        if (!firstFalsePositiveSkippedId) {
+          firstFalsePositiveSkippedId = scene.id;
+        }
+      }
+    }
+    const count = Math.max(0, completedScenes - falsePositiveDraftCount);
+    const percent = totalScenes > 0 ? Math.min(100, Math.round((count / totalScenes) * 100)) : 0;
+
+    let resolvedNextId = nextPendingSceneId;
+    if (firstFalsePositiveSkippedId) {
+      const skippedIdx = ALL_CURRICULUM_SCENES.findIndex((s) => s.id === firstFalsePositiveSkippedId);
+      const vaultNextIdx = nextPendingSceneId
+        ? ALL_CURRICULUM_SCENES.findIndex((s) => s.id === nextPendingSceneId)
+        : ALL_CURRICULUM_SCENES.length;
+      if (skippedIdx >= 0 && (vaultNextIdx < 0 || skippedIdx < vaultNextIdx)) {
+        resolvedNextId = firstFalsePositiveSkippedId;
+      }
+    }
+
+    return {
+      effectiveRecordedCount: count,
+      effectiveRecordedPercent: percent,
+      effectiveNextPendingSceneId: resolvedNextId,
+    };
+  }, [scenes, completedScenes, totalScenes, nextPendingSceneId]);
+
   const currentlyWorkingScene = useMemo(
     () =>
       isCleanSlateParam
@@ -805,7 +849,7 @@ export default function FiresideStudioClient() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (window.innerWidth >= 768) return;
-    if (completedScenes > 0) return;
+    if (effectiveRecordedCount > 0) return;
     if (searchParams?.get('view') === 'cinema' || searchParams?.get('soundcheck') === 'true') return;
     try {
       const dismissed = window.localStorage.getItem(FIRESIDE_WELCOME_DISMISSED_KEY) === 'true';
@@ -813,7 +857,7 @@ export default function FiresideStudioClient() {
         setIsWelcomeSheetOpen(true);
       }
     } catch {}
-  }, [completedScenes, searchParams]);
+  }, [effectiveRecordedCount, searchParams]);
 
   const handleDismissWelcomeSheet = useCallback(() => {
     setIsWelcomeSheetOpen(false);
@@ -1685,13 +1729,50 @@ export default function FiresideStudioClient() {
     hasCompletedReel && !editIntentRequested && !forceRecordMode
   );
 
+  const sessionRecordedBlobUrl = useMemo(() => {
+    const blob = mediaMode === 'video' && recordedVideoBlob ? recordedVideoBlob : recordedAudioBlob;
+    if (!blob || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return null;
+    }
+    return URL.createObjectURL(blob);
+  }, [mediaMode, recordedVideoBlob, recordedAudioBlob]);
+
+  useEffect(() => {
+    return () => {
+      if (sessionRecordedBlobUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(sessionRecordedBlobUrl);
+        } catch {}
+      }
+    };
+  }, [sessionRecordedBlobUrl]);
+
+  const resolvedLightboxMediaUrl =
+    preferredTake?.mediaUrl ||
+    (preferredTake as any)?.url ||
+    activeSceneMemory?.videoUrl ||
+    activeSceneMemory?.audioUrl ||
+    sessionRecordedBlobUrl ||
+    null;
+
+  // Close stale screening Lightbox immediately if user switches onto an unrecorded scene with no media
+  useEffect(() => {
+    if (isLightboxOpen && !hasCompletedReel && !resolvedLightboxMediaUrl) {
+      setIsLightboxOpen(false);
+    }
+  }, [isLightboxOpen, hasCompletedReel, resolvedLightboxMediaUrl, effectiveSceneId]);
+
+  const rawSavedStage = (activeSceneMemory?.productionStage as number | undefined) || 1;
+  const unrecordedCappedStage: 1 | 2 | 3 =
+    rawSavedStage >= 3 ? 3 : rawSavedStage === 2 ? 2 : 1;
+
   const effectiveActStage: 1 | 2 | 3 | 4 | 5 =
     selectedActStage ??
-    (isPublishedScene
+    (isPublishedScene && hasCompletedReel
       ? 5
       : hasCompletedReel
       ? 4
-      : ((activeSceneMemory?.productionStage as 1 | 2 | 3 | 4 | undefined) || 1));
+      : unrecordedCappedStage);
 
   const isInlineAct3Active = effectiveActStage === 3 && !isActiveSceneLockedPreview;
 
@@ -1724,13 +1805,21 @@ export default function FiresideStudioClient() {
     [effectiveSceneId]
   );
 
+  const handleOpenLightboxSafely = useCallback(() => {
+    if (resolvedLightboxMediaUrl) {
+      setIsLightboxOpen(true);
+    } else {
+      handleUserSelectActStage(3);
+    }
+  }, [resolvedLightboxMediaUrl, handleUserSelectActStage]);
+
   const handleBottomPrimaryAction = () => {
     if (isActiveSceneLockedPreview) {
       setIsUpgradeSheetOpen(true);
       return;
     }
     if (isClientShowcaseMode) {
-      setIsLightboxOpen(true);
+      handleOpenLightboxSafely();
       return;
     }
     if (effectiveActStage === 1) {
@@ -2199,7 +2288,7 @@ export default function FiresideStudioClient() {
                 </p>
                 <span className="text-stone-600 text-[10px]">•</span>
                 <span className="text-[11px] font-mono text-amber-300/90 font-medium">
-                  {completedScenes} of {totalScenes} Woven ({vaultProgressPercent}%)
+                  {effectiveRecordedCount} of {totalScenes} Woven ({effectiveRecordedPercent}%)
                   {premieredCount > 0 ? ` · ${premieredCount} Premiered` : ''}
                 </span>
               </div>
@@ -2260,9 +2349,9 @@ export default function FiresideStudioClient() {
           <FiresideCinemaView
             directorName={(user as any)?.displayName || null}
             isLoading={isVaultLoading}
-            wovenCount={completedScenes}
+            wovenCount={effectiveRecordedCount}
             totalScenes={totalScenes}
-            wovenPercent={vaultProgressPercent}
+            wovenPercent={effectiveRecordedPercent}
             premieredCount={premieredCount}
             getSceneMemory={(id: string) => getSceneMemoryWithDefaults(id)}
             resolveDocIdForScene={resolveDocIdForScene}
@@ -2363,7 +2452,7 @@ export default function FiresideStudioClient() {
                 onPhotoPromptClick={handlePhotoPromptClick}
                 selectedActStage={selectedActStage}
                 onSelectActStage={handleUserSelectActStage}
-                onOpenScreeningRoom={() => setIsLightboxOpen(true)}
+                onOpenScreeningRoom={handleOpenLightboxSafely}
                 onWarmupComplete={() => {
                   logEvent('FIRESIDE_WARMUP_COMPLETED' as any, {
                     language: activeLanguage,
@@ -2461,7 +2550,7 @@ export default function FiresideStudioClient() {
                           : undefined
                       }
                       activeLanguage={activeLanguage}
-                      onWatchTheatricalReel={() => setIsLightboxOpen(true)}
+                      onWatchTheatricalReel={handleOpenLightboxSafely}
                       onAddBonusNote={() => {
                         setBonusDrawerSeedPrompt(null);
                         setEditingBonusNote(null);
@@ -2513,8 +2602,8 @@ export default function FiresideStudioClient() {
               ).length;
 
               const nextSceneDef =
-                nextPendingSceneId && nextPendingSceneId !== effectiveSceneId
-                  ? getSceneById(nextPendingSceneId)
+                effectiveNextPendingSceneId && effectiveNextPendingSceneId !== effectiveSceneId
+                  ? getSceneById(effectiveNextPendingSceneId)
                   : undefined;
               const isCrossPartPending = Boolean(
                 nextSceneDef && nextSceneDef.partNumber !== activePart.partNumber
@@ -2772,7 +2861,7 @@ export default function FiresideStudioClient() {
       {/* Fireside 2.0 Sticky Thumb-Zone Bottom Bar (🔥 Studio | Primary CTA | 🎞️ Cinema) */}
       <FiresideBottomBar
         activeView={activeView}
-        recordedCount={completedScenes}
+        recordedCount={effectiveRecordedCount}
         primaryCtaLabel={bottomPrimaryCtaLabel}
         isLockedPreview={isActiveSceneLockedPreview}
         isRecording={isFiresideRecording}
@@ -2786,9 +2875,9 @@ export default function FiresideStudioClient() {
         onOpenChange={setIsChapterSheetOpen}
         activeSceneId={effectiveSceneId}
         activeLanguage={activeLanguage}
-        wovenCount={completedScenes}
+        wovenCount={effectiveRecordedCount}
         totalScenes={totalScenes}
-        wovenPercent={vaultProgressPercent}
+        wovenPercent={effectiveRecordedPercent}
         premieredCount={premieredCount}
         getSceneMemory={(id: string) => getSceneMemoryWithDefaults(id)}
         rawScenesMap={scenes}
@@ -2872,16 +2961,7 @@ export default function FiresideStudioClient() {
         age={(activeSceneMemory as any)?.narratorAgeAtTime ?? null}
         narratorName={(user as any)?.displayName || null}
         hasBurnedInTitleSlate={Boolean((activeSceneMemory as any)?.hasBurnedInTitleSlate)}
-        mediaUrl={
-          preferredTake?.mediaUrl ||
-          activeSceneMemory?.videoUrl ||
-          activeSceneMemory?.audioUrl ||
-          (mediaMode === 'video' && recordedVideoBlob
-            ? URL.createObjectURL(recordedVideoBlob)
-            : recordedAudioBlob
-            ? URL.createObjectURL(recordedAudioBlob)
-            : null)
-        }
+        mediaUrl={resolvedLightboxMediaUrl}
         mediaMode={preferredTake?.mediaMode || mediaMode}
         photos={
           photos.length > 0

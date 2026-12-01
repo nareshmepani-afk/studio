@@ -424,10 +424,24 @@ export function createEmptyCurriculumMemory(params: {
 export function isSceneCompleted(memory?: Partial<UnifiedCurriculumMemory> | null): boolean {
   if (!memory) return false;
   const activeTakes = Array.isArray(memory.takes)
-    ? memory.takes.filter((t) => t.status !== 'outtake' && t.status !== 'purged')
+    ? memory.takes.filter(
+        (t) =>
+          t &&
+          t.status !== 'outtake' &&
+          t.status !== 'purged' &&
+          Boolean(
+            (typeof t.mediaUrl === 'string' && t.mediaUrl.trim().length > 0) ||
+              (typeof (t as any).url === 'string' && (t as any).url.trim().length > 0) ||
+              (typeof (t as any).videoUrl === 'string' && (t as any).videoUrl.trim().length > 0) ||
+              (typeof (t as any).audioUrl === 'string' && (t as any).audioUrl.trim().length > 0)
+          )
+      )
     : [];
   const hasTakes = activeTakes.length > 0;
-  const hasMediaUrls = Boolean(memory.videoUrl || memory.audioUrl);
+  const hasMediaUrls = Boolean(
+    (typeof memory.videoUrl === 'string' && memory.videoUrl.trim().length > 0) ||
+      (typeof memory.audioUrl === 'string' && memory.audioUrl.trim().length > 0)
+  );
   return hasTakes || hasMediaUrls;
 }
 

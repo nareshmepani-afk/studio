@@ -28,6 +28,9 @@
     "qa:decisions": "tsx scripts/read-founder-decisions.ts",
     "qa:controls": "tsx scripts/read-release-controls.ts",
     "qa:smoke": "tsx scripts/qa-smoke.ts",
+    "bug:radar": "tsx scripts/bug-radar.ts",
+    "chat:health": "tsx scripts/chat-health.ts",
+    "ship:dev": "tsx scripts/ship-dev.ts",
     "prod:preflight": "tsx scripts/prod-preflight.ts",
     "prod:purge-qa": "tsx scripts/purge-prod-qa.ts",
     "prepare": "husky"

@@ -469,8 +469,8 @@ export function SingleCardPromptCarousel({
     currentSceneMemory?.status === 'published' ||
     (currentSceneMemory as any)?.currentStatus === 'published';
   const isMasteredScene =
-    currentSceneMemory?.currentStatus === 'mastered' ||
-    Boolean(currentSceneMemory?.directorialPolish?.masterReelUrl);
+    Boolean(currentSceneMemory?.directorialPolish?.masterReelUrl) ||
+    Boolean(hasSceneCompletedReel && currentSceneMemory?.currentStatus === 'mastered');
 
   const activeProductionStage = useMemo(() => {
     if (fireside2MobileMode) {
@@ -478,8 +478,8 @@ export function SingleCardPromptCarousel({
       if (hasSceneCompletedReel) return 4;
     }
     const stage = currentSceneMemory?.productionStage;
-    if (stage === 4 || isMasteredScene) return 4;
-    if (stage === 3 || hasSceneCompletedReel) return 3;
+    if ((stage === 4 && hasSceneCompletedReel) || isMasteredScene) return 4;
+    if ((typeof stage === 'number' && stage >= 3) || hasSceneCompletedReel) return 3;
     if (stage === 2) return 2;
     return 1;
   }, [fireside2MobileMode, isPublishedInCinema, currentSceneMemory?.productionStage, isMasteredScene, hasSceneCompletedReel]);

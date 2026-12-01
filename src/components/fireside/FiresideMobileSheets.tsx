@@ -27,8 +27,8 @@ import {
 import { MASTER_STORY_STRUCTURE } from '@/lib/curriculum/masterStoryStructure';
 import { FIRESIDE_LANGUAGE_LABELS, type FiresideLanguage } from '@/types/fireside';
 import type { UnifiedCurriculumMemory } from '@/types/curriculum';
+import { isSceneCompleted } from '@/types/curriculum';
 import type { SceneAccessEvaluation } from '@/lib/curriculum/entitlements';
-import { isSceneCompleted } from '@/hooks/useCurriculumVault';
 import { OpticsPrivacyShield } from '@/components/studio/OpticsPrivacyShield';
 import { ReportIssueTrigger } from '@/components/feedback/ReportIssueTrigger';
 import { MemoryCoordinatesBar } from '@/components/studio/MemoryCoordinatesBar';

@@ -158,19 +158,27 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
     };
   }, []);
 
-  // Sync finite duration from prop whenever it updates
+  // Sync finite duration from prop whenever it updates or resets across scenes
   useEffect(() => {
     if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
       setDuration(durationSeconds);
+    } else {
+      setDuration(0);
     }
-  }, [durationSeconds]);
+  }, [durationSeconds, mediaUrl, sceneTitle]);
 
   // Auto-play with 3.0s Title Slate pre-roll when opened on valid cloud media
   useEffect(() => {
     setShowDiscardConfirm(false);
     if (isOpen) {
-      const isStaleBlob = typeof mediaUrl === 'string' && mediaUrl.startsWith('blob:');
-      if (isStaleBlob) {
+      const hasValidMediaUrl = typeof mediaUrl === 'string' && mediaUrl.trim().length > 0;
+      const isStaleBlob = hasValidMediaUrl && mediaUrl!.startsWith('blob:');
+      if (!hasValidMediaUrl) {
+        setMediaLoadError(
+          'No recorded audio or video take was found for this scene yet. Return to the studio stage to record your take.'
+        );
+        setIsPlaying(false);
+      } else if (isStaleBlob) {
         setMediaLoadError(
           'This take was recorded in an earlier local session. Please record a fresh take to secure permanently in the Generational Vault.'
         );
@@ -180,11 +188,11 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
       }
       setCurrentTime(0);
       setPhotoIndex(0);
-      if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
-        setDuration(durationSeconds);
-      }
+      setDuration(
+        Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 0
+      );
 
-      if (!isStaleBlob && mediaUrl) {
+      if (hasValidMediaUrl && !isStaleBlob) {
         const startTimer = setTimeout(() => {
           triggerPlay();
         }, 60);
@@ -209,12 +217,18 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
   }, [isOpen, mediaMode, photos.length, isPlaying]);
 
   const togglePlayPause = useCallback(() => {
+    const hasValidMediaUrl = typeof mediaUrl === 'string' && mediaUrl.trim().length > 0;
     if (isPlaying || isPreRollVisible) {
       pausePlayback();
-    } else if (mediaUrl && !mediaLoadError) {
+    } else if (hasValidMediaUrl && !mediaLoadError) {
       triggerPlay();
     } else {
-      setIsPlaying((prev) => !prev);
+      setIsPlaying(false);
+      if (!hasValidMediaUrl && !mediaLoadError) {
+        setMediaLoadError(
+          'No recorded audio or video take was found for this scene yet. Return to the studio stage to record your take.'
+        );
+      }
     }
   }, [isPlaying, isPreRollVisible, mediaUrl, mediaLoadError, pausePlayback, triggerPlay]);
 

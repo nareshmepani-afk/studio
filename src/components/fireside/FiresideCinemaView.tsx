@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { MASTER_STORY_STRUCTURE } from '@/lib/curriculum/masterStoryStructure';
 import type { UnifiedCurriculumMemory } from '@/types/curriculum';
-import { isSceneCompleted } from '@/hooks/useCurriculumVault';
+import { isSceneCompleted } from '@/types/curriculum';
 import { toast } from 'sonner';
 
 export interface FiresideCinemaViewProps {
