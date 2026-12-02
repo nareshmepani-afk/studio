@@ -6,7 +6,7 @@ import { RefreshCw, Radio, Link as LinkIcon, AlertTriangle, ShieldCheck } from '
 import { cn } from '@/lib/utils';
 import { Peer } from 'peerjs';
 import { useHardwarePrivacy } from '@/context/HardwarePrivacyContext';
-import { buildWebRtcIceServers } from '@/hooks/studio/useQRBridge';
+import { buildWebRtcIceServers, hasTurnServerConfigured } from '@/hooks/studio/useQRBridge';
 
 export function RemoteCameraView() {
   const searchParams = useSearchParams();
@@ -249,6 +249,11 @@ export function RemoteCameraView() {
                 if (latestIce === 'connected' || latestIce === 'completed' || latestConn === 'connected') {
                   setConnectionState('connected');
                 } else {
+                  if (!hasTurnServerConfigured()) {
+                    console.warn(
+                      '[RemoteCamera] P2P handshake timed out without NEXT_PUBLIC_TURN_URL configured; symmetric NAT or AP-isolated Wi-Fi requires a TURN relay.'
+                    );
+                  }
                   setErrorMsg(
                     'P2P video handshake timed out. Connect your phone and computer to the same Wi-Fi network (turn off mobile data), then tap Re-initialise.'
                   );

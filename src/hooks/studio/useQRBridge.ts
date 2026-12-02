@@ -3,13 +3,17 @@
 import { useState, useEffect, useRef } from 'react';
 import { useStudioState } from '@/hooks/studio/useStudioState';
 
+export function hasTurnServerConfigured(): boolean {
+  return Boolean(process.env.NEXT_PUBLIC_TURN_URL?.trim());
+}
+
 export function buildWebRtcIceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
     { urls: 'stun:stun.cloudflare.com:3478' },
   ];
-  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL;
+  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL?.trim();
   if (turnUrl) {
     servers.push({
       urls: turnUrl,
