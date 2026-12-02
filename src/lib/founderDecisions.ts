@@ -1,3 +1,5 @@
+import type { AdminEvidenceAttachment } from '@/types/adminVerification';
+
 export const FOUNDER_DECISIONS_COLLECTION = 'founder_decisions';
 
 export type FounderDecisionStatus = 'PENDING' | 'DECIDED' | 'DEFERRED_TO_PLANE';
@@ -27,6 +29,7 @@ export interface FounderDecisionRecord {
   deferredToPlane: boolean;
   planeDeferredRef?: string;
   notes: string;
+  attachments?: AdminEvidenceAttachment[];
   options: FounderDecisionOption[];
   externalLinks: FounderDecisionLink[];
   createdAt: number;

@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
   ExternalLink,
   Layers,
   RefreshCw,
@@ -19,11 +20,14 @@ import type {
   FounderDecisionRecord,
   FounderDecisionStatus,
 } from '@/lib/founderDecisions';
+import type { AdminEvidenceAttachment } from '@/types/adminVerification';
+import { AdminEvidenceDropzone } from './shared/AdminEvidenceDropzone';
 
 interface DraftDecisionState {
   selectedOptionId: string;
   deferredToPlane: boolean;
   notes: string;
+  attachments: AdminEvidenceAttachment[];
 }
 
 const STATUS_BADGES: Record<
@@ -61,6 +65,7 @@ export function FounderDecisionForm() {
         selectedOptionId: item.selectedOptionId || item.recommendedOptionId,
         deferredToPlane: Boolean(item.deferredToPlane),
         notes: item.notes || '',
+        attachments: item.attachments || [],
       };
     }
     setDrafts(nextDrafts);
@@ -145,7 +150,12 @@ export function FounderDecisionForm() {
     setDrafts((prev) => ({
       ...prev,
       [id]: {
-        ...(prev[id] || { selectedOptionId: '', deferredToPlane: false, notes: '' }),
+        ...(prev[id] || {
+          selectedOptionId: '',
+          deferredToPlane: false,
+          notes: '',
+          attachments: [],
+        }),
         ...patch,
       },
     }));
@@ -165,6 +175,9 @@ export function FounderDecisionForm() {
           deferredToPlane: deferred,
           status: deferred ? ('DEFERRED_TO_PLANE' as const) : ('DECIDED' as const),
           notes: draft?.notes || '',
+          ...(draft?.attachments && draft.attachments.length > 0
+            ? { attachments: draft.attachments }
+            : {}),
         };
       });
 
@@ -502,6 +515,50 @@ export function FounderDecisionForm() {
                     placeholder="Optional founder notes, caveats, or instructions for Antigravity..."
                     className="w-full rounded-xl bg-slate-950/80 border border-slate-800 px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-amber-500/50"
                   />
+
+                  <AdminEvidenceDropzone
+                    scope="decisions"
+                    recordId={card.id}
+                    itemKey="card"
+                    attachments={draft.attachments || []}
+                    compact
+                    testIdPrefix={`decision-evidence-${card.id}`}
+                    onChange={(nextAttachments) =>
+                      updateDraft(card.id, { attachments: nextAttachments })
+                    }
+                  />
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      data-testid={`DECISION_COPY_${card.id}`}
+                      onClick={async () => {
+                        const md = [
+                          `### [${effectiveStatus}] ${card.ticketRef} — ${card.title}`,
+                          `- **Test / Admin Account:** nareshmepani@googlemail.com (Admin Hub MFA)`,
+                          `- **Selected Option:** \`${draft.selectedOptionId}\``,
+                          ...(draft.notes.trim() ? [`- **Founder Notes:** ${draft.notes.trim()}`] : []),
+                          ...(draft.attachments && draft.attachments.length > 0
+                            ? [
+                                `- **Attachments (${draft.attachments.length}):** ${draft.attachments
+                                  .map((a) => `\`${a.path}\``)
+                                  .join(', ')}`,
+                              ]
+                            : []),
+                        ].join('\n');
+                        try {
+                          await navigator.clipboard?.writeText(md);
+                          toast.success('Copied Decision Markdown');
+                        } catch {
+                          toast.error('Clipboard copy unavailable');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-[11px] font-mono text-slate-300 hover:text-white transition cursor-pointer"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>Copy Decision Markdown</span>
+                    </button>
+                  </div>
                 </div>
               </section>
             );

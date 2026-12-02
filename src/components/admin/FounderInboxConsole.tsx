@@ -43,6 +43,13 @@ import {
 import { normalisePlaneIssueKey } from '@/lib/planeTypes';
 import { AdminHealthBar } from './AdminHealthBar';
 import { PlaneTicketDrawer } from './PlaneTicketDrawer';
+import { AdminBugSignOffCard, type BugCardPatchPayload } from './shared/AdminBugSignOffCard';
+import { AdminEvidenceDropzone } from './shared/AdminEvidenceDropzone';
+import { AdminVerificationCheckList } from './shared/AdminVerificationCheckList';
+import type {
+  AdminCheckResultsMap,
+  AdminEvidenceAttachment,
+} from '@/types/adminVerification';
 
 interface ControlsApiResponse {
   success: boolean;
@@ -511,23 +518,38 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
           </div>
         </div>
 
-        {/* Zone 3: Scannable Execution Checklist Bullets */}
+        {/* Zone 3: Interactive Verification & Evidence Checklist */}
         {checklistSteps.length > 0 && (
-          <div className="space-y-1.5">
-            <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400">
-              Execution &amp; Verification Scope
-            </div>
-            <ul
-              data-testid={`CONTROL_CHECKLIST_${control.id}`}
-              className="space-y-1.5 text-xs text-slate-200"
-            >
-              {checklistSteps.map((step, idx) => (
-                <li key={`${control.id}-step-${idx}`} className="flex items-start gap-2 leading-relaxed">
-                  <span className="text-indigo-400 font-mono shrink-0 mt-0.5">☐</span>
-                  <span>{step}</span>
-                </li>
-              ))}
-            </ul>
+          <div data-testid={`CONTROL_CHECKLIST_${control.id}`}>
+            <AdminVerificationCheckList
+              scope="releases"
+              recordId={control.id}
+              checks={checklistSteps}
+              checkResults={control.checkResults}
+              sectionTitle="Execution & Verification Scope"
+              cardTitle={control.title}
+              testAccountSummary="nareshmepani@googlemail.com (Admin Hub MFA)"
+              commitSha={liveCommitSha}
+              primaryPassLabel="APPROVE"
+              rowTestIdPrefix={`control-check-${control.id}`}
+              onChange={(nextResults) => {
+                setControls((prev) =>
+                  prev.map((c) =>
+                    c.id === control.id ? { ...c, checkResults: nextResults } : c
+                  )
+                );
+                void fetch('/api/admin/controls', {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  credentials: 'same-origin',
+                  body: JSON.stringify({
+                    id: control.id,
+                    action: 'SAVE_EVIDENCE',
+                    checkResults: nextResults,
+                  }),
+                }).catch(() => null);
+              }}
+            />
           </div>
         )}
 
@@ -666,6 +688,31 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
                 onChange={(e) => setDraftNotes((prev) => ({ ...prev, [control.id]: e.target.value }))}
                 placeholder="Optional founder note (saved to audit ledger)..."
                 className="w-full px-3 py-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50"
+              />
+              <AdminEvidenceDropzone
+                scope="releases"
+                recordId={control.id}
+                itemKey="card"
+                attachments={control.attachments || []}
+                compact
+                testIdPrefix={`control-evidence-${control.id}`}
+                onChange={(nextAttachments) => {
+                  setControls((prev) =>
+                    prev.map((c) =>
+                      c.id === control.id ? { ...c, attachments: nextAttachments } : c
+                    )
+                  );
+                  void fetch('/api/admin/controls', {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({
+                      id: control.id,
+                      action: 'SAVE_EVIDENCE',
+                      attachments: nextAttachments,
+                    }),
+                  }).catch(() => null);
+                }}
               />
             </div>
           )}
@@ -898,106 +945,66 @@ export function FounderInboxConsole({ onNavigateSuite }: FounderInboxConsoleProp
                   </button>
                 )}
               </div>
-              <div className="space-y-3">
-                {readyBugs.map((bug) => {
-                  const isBusy = Boolean(busyIds[bug.reportId]);
-                  const shaMatches = doesCommitShaMatchLive(bug.fixedInCommitSha, liveCommitSha);
-                  const safeRoute = sanitizeBugDeepLinkRoute(bug.path);
-                  const meta = deriveBugCardPresentation(bug);
-
-                  return (
-                    <div
-                      key={bug.reportId}
-                      className="rounded-2xl border border-sky-500/35 bg-slate-900/60 p-4 space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        {bug.planeIssueId && renderTicketRefControl(bug.planeIssueId, { compact: true })}
-                        {bug.fixedInCommitSha && (
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                              shaMatches
-                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
-                            }`}
-                          >
-                            <GitCommit className="h-3 w-3" />
-                            {shaMatches ? `Live Fix: ${bug.fixedInCommitSha.slice(0, 7)}` : `SHA: ${bug.fixedInCommitSha.slice(0, 7)}`}
-                          </span>
-                        )}
-                        <a
-                          href={safeRoute}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-mono text-sky-300 hover:underline ml-auto"
-                        >
-                          Open Exact Route ({safeRoute})
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
-
-                      <div className="text-sm font-bold text-white">{meta.title}</div>
-
-                      <div
-                        data-testid={`inbox-bug-test-account-${bug.reportId}`}
-                        className="rounded-xl border border-amber-500/35 bg-amber-950/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
-                      >
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="text-amber-300 font-bold uppercase tracking-wider">Test Account:</span>
-                          <span className="text-white font-semibold">{meta.testAccountEmail}</span>
-                          {meta.testAccountUserId && (
-                            <span className="text-slate-400">
-                              UID: <span className="text-slate-200">{meta.testAccountUserId}</span>
-                            </span>
-                          )}
-                        </div>
-                        {meta.testAccountEmail.includes('@') && (
-                          <button
-                            type="button"
-                            data-testid={`inbox-copy-test-email-${bug.reportId}`}
-                            onClick={async () => {
-                              try {
-                                if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                                  await navigator.clipboard.writeText(meta.testAccountEmail);
-                                }
-                                toast.success('Copied Test Account Email', { description: meta.testAccountEmail });
-                              } catch {
-                                toast.error('Clipboard Copy Blocked');
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-amber-500/40 bg-slate-900/90 text-amber-200 hover:bg-amber-500/20 transition cursor-pointer"
-                          >
-                            <Copy className="h-3 w-3" />
-                            <span>Copy Email</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <p className="text-xs text-slate-200">{bug.description}</p>
-                      {bug.resolutionNotes && (
-                        <p className="text-[11px] text-slate-400">Fix: {bug.resolutionNotes}</p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleBugSignOff(bug, 'VERIFIED')}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold border border-slate-700 bg-slate-900 hover:bg-emerald-950/40 hover:border-emerald-500/50 text-emerald-400 disabled:opacity-50 transition cursor-pointer"
-                        >
-                          <span>PASS</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleBugSignOff(bug, 'OPEN')}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold border border-slate-700 bg-slate-900 hover:bg-rose-950/40 hover:border-rose-500/50 text-rose-400 disabled:opacity-50 transition cursor-pointer"
-                        >
-                          <span>FAIL</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+              <div className="space-y-4">
+                {readyBugs.map((bug) => (
+                  <AdminBugSignOffCard
+                    key={bug.reportId}
+                    report={bug}
+                    liveCommitSha={liveCommitSha}
+                    isSignOffSection
+                    isInboxEmbed
+                    saving={Boolean(busyIds[bug.reportId])}
+                    onOpenPlaneTicket={(key) => setActivePlaneKey(key)}
+                    onUpdate={async (reportId, updates: BugCardPatchPayload, opts) => {
+                      const isSilent = Boolean(opts?.silentAutosave);
+                      if (!isSilent) {
+                        setBusyIds((prev) => ({ ...prev, [reportId]: true }));
+                      }
+                      try {
+                        const res = await fetch('/api/admin/bugs', {
+                          method: 'PATCH',
+                          headers: { 'Content-Type': 'application/json' },
+                          credentials: 'same-origin',
+                          body: JSON.stringify({ reportId, ...updates }),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || !data.success) {
+                          throw new Error(data.error || `HTTP ${res.status}`);
+                        }
+                        if (isSilent) {
+                          setReadyBugs((prev) =>
+                            prev.map((b) =>
+                              b.reportId === reportId ? ({ ...b, ...updates } as BugReportRecord) : b
+                            )
+                          );
+                          return;
+                        }
+                        if (updates.status === 'VERIFIED' || updates.status === 'OPEN') {
+                          toast.success(
+                            updates.status === 'VERIFIED'
+                              ? 'Bug Verified — Removed from Sign-Off Queue'
+                              : 'Bug Reopened — Moved to Action Queue'
+                          );
+                          await fetchInbox();
+                          if (typeof window !== 'undefined') {
+                            window.dispatchEvent(new Event('admin-inbox-updated'));
+                          }
+                        } else {
+                          toast.success('Saved bug card notes & evidence');
+                        }
+                      } catch (err: any) {
+                        if (!isSilent) {
+                          toast.error('Bug Sign-Off Failed', { description: err?.message });
+                        }
+                        throw err;
+                      } finally {
+                        if (!isSilent) {
+                          setBusyIds((prev) => ({ ...prev, [reportId]: false }));
+                        }
+                      }
+                    }}
+                  />
+                ))}
               </div>
             </section>
           )}

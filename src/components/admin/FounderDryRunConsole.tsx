@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bug,
   CheckCircle2,
@@ -17,12 +17,22 @@ import {
   XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  deriveCheckSummaryCounts,
+  formatCheckResultsMarkdownLines,
+  type AdminCheckResultsMap,
+  type AdminEvidenceAttachment,
+} from '@/types/adminVerification';
+import { AdminEvidenceDropzone } from './shared/AdminEvidenceDropzone';
+import { AdminVerificationCheckList } from './shared/AdminVerificationCheckList';
 
 export type DryRunStepStatus = 'PENDING' | 'PASS' | 'SNAG';
 
 export interface DryRunStepState {
   status: DryRunStepStatus;
   note: string;
+  checkResults?: AdminCheckResultsMap;
+  attachments?: AdminEvidenceAttachment[];
   loggedReportId?: string | null;
   updatedAtIso?: string | null;
 }
@@ -116,6 +126,8 @@ export function formatDryRunChatPrompt(params: {
       ? `✅ PASS — Founder Dry Run verified`
       : `🧭 Dry Run Update`;
 
+  const checkLines = formatCheckResultsMarkdownLines(step.checks, state.checkResults);
+
   return [
     `### ${statusLine}: ${step.title}`,
     `- **Route:** \`${step.route}\``,
@@ -124,6 +136,14 @@ export function formatDryRunChatPrompt(params: {
     `- **Verdict:** ${state.status}`,
     ...(state.loggedReportId ? [`- **Logged Bug Report ID:** \`${state.loggedReportId}\``] : []),
     ...(state.note.trim() ? [`- **Founder Observation:** ${state.note.trim()}`] : []),
+    ...(state.attachments && state.attachments.length > 0
+      ? [
+          `- **Step Attachments (${state.attachments.length}):** ${state.attachments
+            .map((a) => `\`${a.path}\``)
+            .join(', ')}`,
+        ]
+      : []),
+    ...(checkLines.length > 0 ? ['', '**Per-Check Results:**', ...checkLines] : []),
     '',
     'Please inspect and advise / stage fix in Walkthrough Batch Mode.',
   ].join('\n');
@@ -137,8 +157,11 @@ export function FounderDryRunConsole({
   const [storedSha, setStoredSha] = useState<string>('');
   const [stepsState, setStepsState] = useState<Record<string, DryRunStepState>>({});
   const [loggingStepId, setLoggingStepId] = useState<string | null>(null);
+  const [cloudSaveStatus, setCloudSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>(
+    'idle'
+  );
+  const cloudTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // SSR-safe localStorage hydration
   useEffect(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -161,6 +184,24 @@ export function FounderDryRunConsole({
         if (v?.commitSha) setLiveSha(String(v.commitSha).slice(0, 7));
       })
       .catch(() => null);
+
+    // Hydrate Cloud-synced dry-run progress from Staging Firestore
+    fetch('/api/admin/dryrun', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.success && data.dryRun && typeof data.dryRun === 'object') {
+          const cloud = data.dryRun as Partial<DryRunStoredState>;
+          if (cloud.steps && Object.keys(cloud.steps).length > 0) {
+            setStepsState((prev) => ({ ...cloud.steps, ...prev }));
+            if (cloud.commitSha) setStoredSha((prev) => prev || String(cloud.commitSha));
+          }
+        }
+      })
+      .catch(() => null);
+
+    return () => {
+      if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
+    };
   }, []);
 
   const persistState = useCallback(
@@ -176,6 +217,24 @@ export function FounderDryRunConsole({
       } catch {
         // Non-fatal storage guard
       }
+
+      if (cloudTimerRef.current) clearTimeout(cloudTimerRef.current);
+      setCloudSaveStatus('saving');
+      cloudTimerRef.current = setTimeout(async () => {
+        cloudTimerRef.current = null;
+        try {
+          const res = await fetch('/api/admin/dryrun', {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ commitSha: effectiveSha, steps: nextSteps }),
+          });
+          if (res.ok) setCloudSaveStatus('saved');
+          else setCloudSaveStatus('error');
+        } catch {
+          setCloudSaveStatus('error');
+        }
+      }, 800);
     },
     [liveSha, storedSha]
   );
@@ -207,7 +266,9 @@ export function FounderDryRunConsole({
   const handleResetForNewBuild = () => {
     persistState({}, liveSha);
     toast.success('Dry-Run Runway Reset', {
-      description: liveSha ? `Fresh dry run started for staging build ${liveSha}.` : 'All steps reset to Pending.',
+      description: liveSha
+        ? `Fresh dry run started for staging build ${liveSha}.`
+        : 'All steps reset to Pending.',
     });
   };
 
@@ -222,7 +283,7 @@ export function FounderDryRunConsole({
         await navigator.clipboard.writeText(promptText);
       }
       toast.success('Copied Prompt for Chat', {
-        description: 'Paste straight into Antigravity / Gemini chat with exact SHA & route.',
+        description: 'Paste straight into Antigravity / Gemini chat with exact SHA & evidence.',
       });
     } catch {
       toast.error('Clipboard Copy Blocked');
@@ -232,9 +293,24 @@ export function FounderDryRunConsole({
   const handleLogSnagToBugQueue = async (step: DryRunStepDef) => {
     const state = getStepState(step.id);
     const note = state.note.trim();
-    const description = note
-      ? `[DRY-RUN SNAG • ${step.title}] ${note}`
+    const failedCheckNotes = Object.entries(state.checkResults || {})
+      .filter(([, v]) => v.status === 'FAIL' || Boolean(v.note?.trim()))
+      .map(([idx, v]) => `Check #${Number(idx) + 1} [${v.status}]: ${v.note || step.checks[Number(idx)] || ''}`)
+      .join(' | ');
+
+    const combinedNote = [note, failedCheckNotes].filter(Boolean).join(' — ');
+    const description = combinedNote
+      ? `[DRY-RUN SNAG • ${step.title}] ${combinedNote}`
       : `[DRY-RUN SNAG • ${step.title}] Snag flagged during Founder staging dry run on ${step.route}.`;
+
+    const allAttachments: AdminEvidenceAttachment[] = [...(state.attachments || [])];
+    for (const item of Object.values(state.checkResults || {})) {
+      for (const att of item.attachments || []) {
+        if (!allAttachments.some((a) => a.path === att.path)) {
+          allAttachments.push(att);
+        }
+      }
+    }
 
     setLoggingStepId(step.id);
     try {
@@ -247,6 +323,10 @@ export function FounderDryRunConsole({
           userEmail: step.testAccountEmail,
           userId: step.testAccountUserId,
           description,
+          verificationChecks: step.checks,
+          checkResults: state.checkResults || {},
+          attachments: allAttachments,
+          founderFeedback: combinedNote || undefined,
           status: 'OPEN',
           appVersion: liveSha ? `v1.1.0-beta.${liveSha}` : 'v1.1.0-beta',
           source: 'FOUNDER_DRY_RUN',
@@ -271,7 +351,9 @@ export function FounderDryRunConsole({
         window.dispatchEvent(new Event('admin-inbox-updated'));
       }
       toast.success('Snag Logged to Bug Queue', {
-        description: reportId ? `Saved as ${reportId} in Firestore bug_reports.` : 'Saved in Firestore.',
+        description: reportId
+          ? `Saved as ${reportId} with ${allAttachments.length} attachment(s) in Firestore.`
+          : 'Saved in Firestore.',
       });
     } catch (err: any) {
       toast.error('Could Not Log Snag', { description: err?.message || 'API error' });
@@ -282,7 +364,9 @@ export function FounderDryRunConsole({
 
   const passedCount = FOUNDER_DRY_RUN_STEPS.filter((s) => getStepState(s.id).status === 'PASS').length;
   const snagCount = FOUNDER_DRY_RUN_STEPS.filter((s) => getStepState(s.id).status === 'SNAG').length;
-  const buildChanged = Boolean(liveSha && storedSha && liveSha !== storedSha && Object.keys(stepsState).length > 0);
+  const buildChanged = Boolean(
+    liveSha && storedSha && liveSha !== storedSha && Object.keys(stepsState).length > 0
+  );
 
   return (
     <div className="space-y-6" data-testid="FOUNDER_DRY_RUN_CONSOLE">
@@ -314,9 +398,8 @@ export function FounderDryRunConsole({
             )}
           </div>
           <p className="text-xs text-slate-400">
-            Guided Founder dry user run on staging. Launch each route in a new tab, mark{' '}
-            <strong className="text-emerald-300">PASS</strong> or <strong className="text-rose-300">SNAG</strong>, and use{' '}
-            <strong className="text-indigo-300">Log Snag to Bug Queue</strong> or <strong className="text-slate-200">Copy Prompt for Chat</strong> if anything needs fixing.
+            Cloud-synchronised Founder dry run on staging. Tick each check with inline feedback &amp; Ctrl+V screenshots, then click{' '}
+            <strong className="text-emerald-300">PASS</strong> or <strong className="text-rose-300">SNAG</strong>.
           </p>
         </div>
 
@@ -359,11 +442,13 @@ export function FounderDryRunConsole({
         </div>
       )}
 
-      {/* Dry-Run Journey Cards (unified /admin/qa grammar) */}
+      {/* Dry-Run Journey Cards */}
       <div className="space-y-4">
         {FOUNDER_DRY_RUN_STEPS.map((step) => {
           const state = getStepState(step.id);
           const isLogging = loggingStepId === step.id;
+          const checkSummary = deriveCheckSummaryCounts(step.checks.length, state.checkResults);
+          const allChecksReady = checkSummary.allPassed && state.status !== 'PASS';
           const borderTone =
             state.status === 'PASS'
               ? 'border-emerald-500/45 bg-emerald-950/15'
@@ -460,15 +545,30 @@ export function FounderDryRunConsole({
                 </button>
               </div>
 
-              {/* Zone 2: Checklist Bullets */}
-              <ul className="space-y-1.5 text-xs text-slate-200">
-                {step.checks.map((item, idx) => (
-                  <li key={`${step.id}-chk-${idx}`} className="flex items-start gap-2 leading-relaxed">
-                    <span className="text-indigo-400 font-mono shrink-0 mt-0.5">☐</span>
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
+              {/* Zone 2: Interactive Per-Check Verification & Evidence Engine */}
+              <AdminVerificationCheckList
+                scope="dryrun"
+                recordId={step.id}
+                checks={step.checks}
+                checkResults={state.checkResults}
+                sectionTitle="Dry-Run Verification Checks"
+                cardTitle={step.title}
+                testAccountSummary={`${step.testAccountEmail} (UID: ${step.testAccountUserId})`}
+                routeUrl={step.route}
+                commitSha={liveSha || storedSha}
+                saveStatus={cloudSaveStatus}
+                rowTestIdPrefix={`dryrun-check-${step.id}`}
+                onChange={(nextResults) => {
+                  persistState({
+                    ...stepsState,
+                    [step.id]: {
+                      ...state,
+                      checkResults: nextResults,
+                      updatedAtIso: new Date().toISOString(),
+                    },
+                  });
+                }}
+              />
 
               {/* Zone 3: Horizontal Verdict Row */}
               <div className="rounded-xl border border-slate-800/90 bg-slate-950/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -479,17 +579,22 @@ export function FounderDryRunConsole({
                   <button
                     type="button"
                     data-testid={`DRY_RUN_PASS_${step.id}`}
+                    data-all-checks-passed={allChecksReady ? 'true' : 'false'}
                     onClick={() =>
                       setStepVerdict(step.id, state.status === 'PASS' ? 'PENDING' : 'PASS')
                     }
                     className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-mono font-bold uppercase tracking-wide transition cursor-pointer ${
                       state.status === 'PASS'
                         ? 'bg-emerald-600 text-white border border-emerald-400 shadow-[0_0_15px_rgba(16,185,129,0.4)]'
+                        : allChecksReady
+                        ? 'bg-slate-900 hover:bg-emerald-950/60 text-emerald-300 border border-emerald-400 ring-2 ring-emerald-400/50 shadow-[0_0_18px_rgba(16,185,129,0.35)]'
                         : 'bg-slate-900 hover:bg-emerald-950/40 text-emerald-400 border border-slate-700 hover:border-emerald-500/50'
                     }`}
                   >
                     {state.status === 'PASS' && <CheckCircle2 className="h-3.5 w-3.5" />}
-                    <span>PASS</span>
+                    <span>
+                      {allChecksReady ? `PASS (${checkSummary.total}/${checkSummary.total} Ready)` : 'PASS'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -508,9 +613,20 @@ export function FounderDryRunConsole({
                   </button>
                   <button
                     type="button"
-                    disabled={state.status === 'PENDING'}
-                    data-testid={`DRY_RUN_RESET_${step.id}`}
-                    onClick={() => setStepVerdict(step.id, 'PENDING')}
+                    disabled={state.status === 'PENDING' && !state.note}
+                    onClick={() =>
+                      persistState({
+                        ...stepsState,
+                        [step.id]: {
+                          status: 'PENDING',
+                          note: '',
+                          checkResults: {},
+                          attachments: [],
+                          loggedReportId: null,
+                          updatedAtIso: null,
+                        },
+                      })
+                    }
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-mono border border-slate-700 bg-slate-900/70 text-slate-300 hover:bg-slate-800 disabled:opacity-40 transition cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
@@ -519,36 +635,57 @@ export function FounderDryRunConsole({
                 </div>
               </div>
 
-              {/* Zone 4: Observation Note + Direct Bug Queue / Chat Prompt Bridge */}
-              <div className="space-y-2">
-                <input
-                  type="text"
+              {/* Zone 4: Observation Note, Card Evidence & Snag Actions */}
+              <div className="space-y-2.5">
+                <textarea
+                  rows={2}
                   lang="en-GB"
-                  value={state.note}
+                  spellCheck={true}
                   data-testid={`DRY_RUN_NOTE_${step.id}`}
+                  value={state.note}
                   onChange={(e) => setStepNote(step.id, e.target.value)}
-                  placeholder="Optional observation or snag detail (included in Bug Queue & Chat Prompt)..."
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950/80 border border-slate-800 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/50"
+                  placeholder="Optional observation or snag detail (copied into Bug Queue & Chat Prompt)..."
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60"
                 />
+
+                <AdminEvidenceDropzone
+                  scope="dryrun"
+                  recordId={step.id}
+                  itemKey="card"
+                  attachments={state.attachments || []}
+                  compact
+                  testIdPrefix={`dryrun-evidence-${step.id}`}
+                  onChange={(nextAttachments) => {
+                    persistState({
+                      ...stepsState,
+                      [step.id]: {
+                        ...state,
+                        attachments: nextAttachments,
+                        updatedAtIso: new Date().toISOString(),
+                      },
+                    });
+                  }}
+                />
+
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     disabled={isLogging}
                     data-testid={`DRY_RUN_LOG_SNAG_${step.id}`}
                     onClick={() => handleLogSnagToBugQueue(step)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-bold border border-rose-500/40 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25 disabled:opacity-50 transition cursor-pointer"
                   >
                     <Bug className="h-3.5 w-3.5" />
-                    {isLogging ? 'Logging to Firestore...' : 'Log Snag to Bug Queue'}
+                    <span>{isLogging ? 'Logging Snag…' : 'Log Snag to Bug Queue'}</span>
                   </button>
                   <button
                     type="button"
                     data-testid={`DRY_RUN_COPY_PROMPT_${step.id}`}
                     onClick={() => handleCopyPrompt(step)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-semibold border border-slate-700 bg-slate-900/80 text-slate-200 hover:border-indigo-500/50 hover:text-white transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono border border-slate-700 bg-slate-900 text-slate-300 hover:text-white hover:border-slate-500 transition cursor-pointer"
                   >
                     <ClipboardCopy className="h-3.5 w-3.5" />
-                    Copy Prompt for Chat
+                    <span>Copy Prompt for Chat</span>
                   </button>
                 </div>
               </div>
@@ -556,23 +693,6 @@ export function FounderDryRunConsole({
           );
         })}
       </div>
-
-      {/* Step 4 Commercial Go-Live Pointer */}
-      {onNavigateSuite && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300">
-          <span>
-            <strong className="text-white">Next after Dry Run passes:</strong> Antigravity promotes verified{' '}
-            <code className="font-mono text-amber-300">dev → master</code>, then approve Final Step 4 (Stripe Live Mode) inside Founder Inbox.
-          </span>
-          <button
-            type="button"
-            onClick={() => onNavigateSuite('releases')}
-            className="px-3 py-1.5 rounded-xl font-bold bg-slate-800 hover:bg-slate-700 text-white border border-slate-700 transition cursor-pointer shrink-0"
-          >
-            Open Founder Inbox →
-          </button>
-        </div>
-      )}
     </div>
   );
 }

@@ -10,6 +10,10 @@ import {
   type BugReportRecord,
 } from '@/lib/bugReports';
 import {
+  sanitizeCheckResultsMap,
+  sanitizeEvidenceAttachmentList,
+} from '@/types/adminVerification';
+import {
   addPlaneIssueComment,
   loadPlaneEnv,
   updatePlaneIssueState,
@@ -138,6 +142,19 @@ export async function POST(req: Request) {
       description,
       ...(testSteps ? { testSteps } : {}),
       ...(verificationChecks ? { verificationChecks } : {}),
+      ...(body.checkResults ? { checkResults: sanitizeCheckResultsMap(body.checkResults) } : {}),
+      ...(Array.isArray(body.attachments)
+        ? { attachments: sanitizeEvidenceAttachmentList(body.attachments) }
+        : {}),
+      ...(typeof body.founderFeedback === 'string' && body.founderFeedback.trim()
+        ? { founderFeedback: body.founderFeedback.trim().slice(0, 4000) }
+        : {}),
+      ...(typeof body.consoleLog === 'string' && body.consoleLog.trim()
+        ? { consoleLog: body.consoleLog.trim().slice(0, 4000) }
+        : {}),
+      ...(typeof body.telemetryTrace === 'string' && body.telemetryTrace.trim()
+        ? { telemetryTrace: body.telemetryTrace.trim().slice(0, 4000) }
+        : {}),
       status,
       createdAt: now,
       createdAtIso: new Date(now).toISOString(),
@@ -211,6 +228,14 @@ export async function PATCH(req: Request) {
     if ('checkedIndices' in body && body.checkedIndices !== undefined) {
       const checked = sanitizeIndexList(body.checkedIndices);
       if (checked) updates.checkedIndices = checked;
+    }
+
+    if ('checkResults' in body && body.checkResults !== undefined) {
+      updates.checkResults = sanitizeCheckResultsMap(body.checkResults);
+    }
+
+    if ('attachments' in body && body.attachments !== undefined) {
+      updates.attachments = sanitizeEvidenceAttachmentList(body.attachments);
     }
 
     if ('founderFeedback' in body && body.founderFeedback !== undefined) {

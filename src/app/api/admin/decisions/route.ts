@@ -9,6 +9,10 @@ import {
   type FounderDecisionRecord,
   type FounderDecisionStatus,
 } from '@/lib/founderDecisions';
+import {
+  sanitizeEvidenceAttachmentList,
+  type AdminEvidenceAttachment,
+} from '@/types/adminVerification';
 
 export const dynamic = 'force-dynamic';
 
@@ -119,6 +123,7 @@ interface DecisionUpdateInput {
   selectedOptionId?: string;
   deferredToPlane?: boolean;
   notes?: string;
+  attachments?: AdminEvidenceAttachment[];
   status?: FounderDecisionStatus;
   planeDeferredRef?: string;
 }
@@ -164,6 +169,9 @@ async function persistDecisionUpdates(
         deferredToPlane: deferred,
         status: nextStatus,
         notes: typeof item.notes === 'string' ? item.notes : base.notes || '',
+        ...(item.attachments !== undefined
+          ? { attachments: sanitizeEvidenceAttachmentList(item.attachments) }
+          : {}),
         ...(item.planeDeferredRef !== undefined
           ? { planeDeferredRef: String(item.planeDeferredRef).trim() }
           : {}),

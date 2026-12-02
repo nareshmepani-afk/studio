@@ -32,6 +32,10 @@ import {
   type FounderDecisionRecord,
 } from '@/lib/founderDecisions';
 import type { BugReportRecord } from '@/lib/bugReports';
+import {
+  sanitizeCheckResultsMap,
+  sanitizeEvidenceAttachmentList,
+} from '@/types/adminVerification';
 
 export const dynamic = 'force-dynamic';
 
@@ -357,7 +361,42 @@ export async function PATCH(req: Request) {
 
     const body = await req.json().catch(() => null);
     const id = typeof body?.id === 'string' ? body.id.trim() : '';
-    const action = typeof body?.action === 'string' ? (body.action.trim().toUpperCase() as ReleaseControlAction) : null;
+    const rawAction = typeof body?.action === 'string' ? body.action.trim().toUpperCase() : '';
+
+    if (id && rawAction === 'SAVE_EVIDENCE') {
+      const ref = adminDb.collection(RELEASE_CONTROLS_COLLECTION).doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) {
+        return NextResponse.json(
+          { success: false, error: `Release control "${id}" not found.` },
+          { status: 404, headers: NO_STORE_HEADERS }
+        );
+      }
+      const existing = { ...(snap.data() as ReleaseControlRecord), id: snap.id };
+      const now = Date.now();
+      const evidencePatch: Partial<ReleaseControlRecord> = {
+        updatedAt: now,
+        updatedAtIso: new Date(now).toISOString(),
+        updatedBy: authResult.session?.email || 'founder-admin',
+      };
+      if ('checkResults' in body) {
+        evidencePatch.checkResults = sanitizeCheckResultsMap(body.checkResults);
+      }
+      if ('attachments' in body) {
+        evidencePatch.attachments = sanitizeEvidenceAttachmentList(body.attachments);
+      }
+      if (typeof body.notes === 'string') {
+        evidencePatch.notes = body.notes.trim().slice(0, 4000);
+      }
+      await ref.set(evidencePatch, { merge: true });
+      const updatedControl: ReleaseControlRecord = { ...existing, ...evidencePatch };
+      return NextResponse.json(
+        { success: true, control: updatedControl },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
+    const action = rawAction as ReleaseControlAction;
 
     if (!id || !action || !VALID_ACTIONS.has(action)) {
       return NextResponse.json(

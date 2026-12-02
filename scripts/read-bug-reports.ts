@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { getStagingAdmin } from './lib/stagingAdmin';
 import { loadPlaneEnv, createPlaneIssue, updatePlaneIssueState } from './lib/planeClient';
 import {
@@ -195,8 +198,63 @@ export async function readBugReports(argv: string[] = process.argv.slice(2)) {
     if (r.resolutionNotes) console.log(`Resolution: ${r.resolutionNotes}`);
     if (r.founderFeedback) console.log(`Founder Feedback: ${r.founderFeedback}`);
     if (r.consoleLog) console.log(`Console Log: ${r.consoleLog}`);
+    if (Array.isArray(r.attachments) && r.attachments.length > 0) {
+      console.log(
+        `Card Attachments (${r.attachments.length}): ${r.attachments.map((a) => a.path).join(', ')}`
+      );
+    }
+    if (r.checkResults && Object.keys(r.checkResults).length > 0) {
+      for (const [k, item] of Object.entries(r.checkResults)) {
+        const attStr =
+          item.attachments && item.attachments.length > 0
+            ? ` | Attachments: ${item.attachments.map((a) => a.path).join(', ')}`
+            : '';
+        const noteStr = item.note ? ` | Note: ${item.note}` : '';
+        console.log(`  • Check #${Number(k) + 1} [${item.status}]${noteStr}${attStr}`);
+      }
+    }
   }
   console.log(`────────────────────────────────────────────────────────────\n`);
+
+  const pullEvidenceId = readArgValue(argv, 'pull-evidence');
+  if (pullEvidenceId) {
+    const target = reports.find(
+      (r) =>
+        r.reportId === pullEvidenceId ||
+        (r.planeIssueId && r.planeIssueId.toUpperCase() === pullEvidenceId.toUpperCase())
+    );
+    if (!target) {
+      throw new Error(`No bug_reports record matched --pull-evidence=${pullEvidenceId}`);
+    }
+    const allPaths = new Set<string>();
+    for (const a of target.attachments || []) {
+      if (a?.path) allPaths.add(a.path);
+    }
+    for (const item of Object.values(target.checkResults || {})) {
+      for (const a of item?.attachments || []) {
+        if (a?.path) allPaths.add(a.path);
+      }
+    }
+    if (allPaths.size === 0) {
+      console.log(`ℹ️  No attachments recorded on ${target.reportId}.`);
+    } else {
+      const outDir =
+        readArgValue(argv, 'out-dir') ||
+        path.join(os.tmpdir(), 'mw-evidence', target.reportId);
+      fs.mkdirSync(outDir, { recursive: true });
+      const { adminStorage } = await import('../src/lib/firebaseAdmin');
+      if (!adminStorage) {
+        throw new Error('adminStorage is not initialised — cannot download evidence.');
+      }
+      const bucket = adminStorage.bucket();
+      for (const objPath of Array.from(allPaths)) {
+        const baseName = path.basename(objPath);
+        const dest = path.join(outDir, baseName);
+        await bucket.file(objPath).download({ destination: dest });
+        console.log(`📥 Pulled ${objPath} -> ${dest}`);
+      }
+    }
+  }
 
   let synced = 0;
   let closed = 0;

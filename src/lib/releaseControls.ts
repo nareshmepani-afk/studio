@@ -1,3 +1,8 @@
+import type {
+  AdminCheckResultsMap,
+  AdminEvidenceAttachment,
+} from '@/types/adminVerification';
+
 export const RELEASE_CONTROLS_COLLECTION = 'release_controls';
 
 export type ReleaseControlSeverity = 'RED' | 'AMBER';
@@ -65,6 +70,8 @@ export interface ReleaseControlRecord {
   ticketRefs: string[];
   status: ReleaseControlStatus;
   notes: string;
+  checkResults?: AdminCheckResultsMap;
+  attachments?: AdminEvidenceAttachment[];
   acceptedKnockOnDelay: boolean;
   acknowledgedKnockOnAt?: number | null;
   planeTag?: '[DEFERRED-BLOCKER]' | '[DEFERRED-CONTROL]' | null;

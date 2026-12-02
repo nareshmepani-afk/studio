@@ -1,4 +1,8 @@
 import { resolvePublicAppUrl } from '@/config/environment';
+import type {
+  AdminCheckResultsMap,
+  AdminEvidenceAttachment,
+} from '@/types/adminVerification';
 
 export const BUG_REPORT_STATUSES = ['OPEN', 'TRIAGED', 'FIXED_ON_DEV', 'VERIFIED'] as const;
 
@@ -17,6 +21,8 @@ export interface BugReportRecord {
   testSteps?: string[];
   verificationChecks?: string[];
   checkedIndices?: number[];
+  checkResults?: AdminCheckResultsMap;
+  attachments?: AdminEvidenceAttachment[];
   founderFeedback?: string | null;
   consoleLog?: string | null;
   telemetryTrace?: string | null;
