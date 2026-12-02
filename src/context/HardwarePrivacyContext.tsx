@@ -4,6 +4,14 @@ import React, { createContext, useContext, useEffect, useState, useRef, useCallb
 
 export type HardwarePrivacyStatus = 'inactive' | 'live' | 'severed';
 
+export function isWirelessQrModalOpen(): boolean {
+  if (typeof document === 'undefined') return false;
+  return (
+    Boolean((window as any)?.__MW_QR_MODAL_OPEN__) ||
+    Boolean(document.querySelector('[data-testid="solo-wireless-camera-qr-modal"]'))
+  );
+}
+
 export interface HardwarePrivacyContextValue {
   status: HardwarePrivacyStatus;
   activeVideoTracks: number;
@@ -227,6 +235,12 @@ export function HardwarePrivacyProvider({ children }: { children: React.ReactNod
         const isRecordingActive =
           Boolean((window as any)?.__MW_IS_RECORDING__) ||
           Boolean(document.querySelector('[data-recording="true"]'));
+
+        // Keep Desktop Wireless Lens Bridge QR pairing host alive when switching tabs while QR modal is open (MW-450)
+        if (!isRecordingActive && isWirelessQrModalOpen()) {
+          console.log('[HardwarePrivacy] Wireless Lens Bridge QR modal is open on hidden tab. Preserving QR pairing session.');
+          return;
+        }
 
         const hasActiveFeeds =
           trackedTracksRef.current.size > 0 ||

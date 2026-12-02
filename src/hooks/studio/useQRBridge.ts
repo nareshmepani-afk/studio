@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useStudioState } from '@/hooks/studio/useStudioState';
+import { isWirelessQrModalOpen } from '@/context/HardwarePrivacyContext';
 
 export function hasTurnServerConfigured(): boolean {
   return Boolean(process.env.NEXT_PUBLIC_TURN_URL?.trim());
@@ -28,6 +29,73 @@ export function buildWebRtcIceServers(): RTCIceServer[] {
   return servers;
 }
 
+export async function fetchWebRtcIceServers(options?: {
+  sessionId?: string | null;
+  getIdToken?: () => Promise<string | null>;
+}): Promise<{ iceServers: RTCIceServer[]; turnConfigured: boolean }> {
+  const fallback = buildWebRtcIceServers();
+  if (typeof window === 'undefined' || typeof fetch !== 'function') {
+    return { iceServers: fallback, turnConfigured: hasTurnServerConfigured() };
+  }
+
+  // In JSDOM unit tests without an explicit fetch spy/mock, return synchronous fallback cleanly
+  if (process.env.NODE_ENV === 'test' && !(globalThis.fetch as any)?.mock) {
+    return { iceServers: fallback, turnConfigured: hasTurnServerConfigured() };
+  }
+
+  try {
+    let bearerToken: string | null = null;
+    if (options?.getIdToken) {
+      bearerToken = await options.getIdToken().catch(() => null);
+    } else {
+      bearerToken = await import('@/lib/firebase')
+        .then((m) => m.auth?.currentUser?.getIdToken?.() ?? null)
+        .catch(() => null);
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (bearerToken) {
+        headers.Authorization = `Bearer ${bearerToken}`;
+      }
+
+      const res = await fetch('/api/studio/turn', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify({ sessionId: options?.sessionId ?? null }),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+
+      if (!res.ok) {
+        return { iceServers: fallback, turnConfigured: hasTurnServerConfigured() };
+      }
+
+      const payload = (await res.json()) as {
+        iceServers?: RTCIceServer[];
+        turnConfigured?: boolean;
+      };
+      if (Array.isArray(payload?.iceServers) && payload.iceServers.length > 0) {
+        return {
+          iceServers: payload.iceServers,
+          turnConfigured: Boolean(payload.turnConfigured) || hasTurnServerConfigured(),
+        };
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (err) {
+    console.warn('[useQRBridge] Falling back to static STUN/TURN servers:', err);
+  }
+
+  return { iceServers: fallback, turnConfigured: hasTurnServerConfigured() };
+}
+
 export function useQRBridge(memoryId: string | null) {
   const [peerState, setPeerState] = useState<'idle' | 'syncing' | 'authorised'>('idle');
   const peerRef = useRef<any>(null);
@@ -42,7 +110,17 @@ export function useQRBridge(memoryId: string | null) {
     setIsOpticsMuted(localStorage.getItem('privacy_optics_muted') === 'true');
 
     const handleMuteChange = () => {
-      setIsOpticsMuted(localStorage.getItem('privacy_optics_muted') === 'true');
+      const muted = localStorage.getItem('privacy_optics_muted') === 'true';
+      if (
+        muted &&
+        typeof document !== 'undefined' &&
+        document.hidden &&
+        isWirelessQrModalOpen()
+      ) {
+        console.log('[useQRBridge] Preserving QR host Peer across background tab switch while QR modal is open.');
+        return;
+      }
+      setIsOpticsMuted(muted);
     };
     window.addEventListener('privacy-optics-changed', handleMuteChange);
     return () => window.removeEventListener('privacy-optics-changed', handleMuteChange);
@@ -88,17 +166,21 @@ export function useQRBridge(memoryId: string | null) {
     const initPeer = () => {
       if (!isMounted) return;
 
-      import('peerjs').then(({ Peer }) => {
+      const hostSessionId = `solo-remote-${memoryId}-host`;
+      Promise.all([
+        import('peerjs'),
+        fetchWebRtcIceServers({ sessionId: hostSessionId }),
+      ]).then(([{ Peer }, { iceServers }]) => {
         if (!isMounted) return;
 
-        const peer = new Peer(`solo-remote-${memoryId}-host`, {
+        const peer = new Peer(hostSessionId, {
           host: '0.peerjs.com',
           port: 443,
           path: '/',
           secure: true,
           debug: 2,
           config: {
-            iceServers: buildWebRtcIceServers(),
+            iceServers,
           },
         });
 
@@ -232,7 +314,7 @@ export function useQRBridge(memoryId: string | null) {
               } else {
                 window.dispatchEvent(new CustomEvent('remote-camera-ice-failed'));
               }
-            }, 8000);
+            }, 15000);
           });
 
           call.on?.('close', () => {

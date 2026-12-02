@@ -6,7 +6,10 @@ import { RefreshCw, Radio, Link as LinkIcon, AlertTriangle, ShieldCheck } from '
 import { cn } from '@/lib/utils';
 import { Peer } from 'peerjs';
 import { useHardwarePrivacy } from '@/context/HardwarePrivacyContext';
-import { buildWebRtcIceServers, hasTurnServerConfigured } from '@/hooks/studio/useQRBridge';
+import {
+  fetchWebRtcIceServers,
+  hasTurnServerConfigured,
+} from '@/hooks/studio/useQRBridge';
 
 export function RemoteCameraView() {
   const searchParams = useSearchParams();
@@ -28,6 +31,7 @@ export function RemoteCameraView() {
   const handshakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
   const isStartingCameraRef = useRef<boolean>(false);
+  const turnConfiguredRef = useRef<boolean>(hasTurnServerConfigured());
 
   const stopActiveStreamTracks = useCallback(() => {
     if (streamRef.current) {
@@ -249,9 +253,9 @@ export function RemoteCameraView() {
                 if (latestIce === 'connected' || latestIce === 'completed' || latestConn === 'connected') {
                   setConnectionState('connected');
                 } else {
-                  if (!hasTurnServerConfigured()) {
+                  if (!turnConfiguredRef.current && !hasTurnServerConfigured()) {
                     console.warn(
-                      '[RemoteCamera] P2P handshake timed out without NEXT_PUBLIC_TURN_URL configured; symmetric NAT or AP-isolated Wi-Fi requires a TURN relay.'
+                      '[RemoteCamera] P2P handshake timed out without TURN relay configured; symmetric NAT or AP-isolated Wi-Fi requires Cloudflare TURN credentials.'
                     );
                   }
                   setErrorMsg(
@@ -307,61 +311,66 @@ export function RemoteCameraView() {
 
     setConnectionState('connecting');
 
-    const peer = new Peer({
-      host: '0.peerjs.com',
-      port: 443,
-      path: '/',
-      secure: true,
-      debug: 2,
-      config: {
-        iceServers: buildWebRtcIceServers(),
-      },
-    });
-
-    peer.on('open', () => {
-      if (!isMounted) {
-        peer.destroy();
-        return;
-      }
-      dialDesktopHost(peer);
-    });
-
-    peer.on('error', (err: any) => {
-      console.warn('[RemoteCamera] PeerJS signaling event:', err);
+    void fetchWebRtcIceServers({ sessionId }).then(({ iceServers, turnConfigured }) => {
       if (!isMounted) return;
+      turnConfiguredRef.current = turnConfigured;
 
-      const errType = String(err?.type || '');
-      if (
-        (errType === 'peer-unavailable' ||
-          errType === 'network' ||
-          errType === 'socket-error' ||
-          errType === 'server-error') &&
-        retryCountRef.current < 6
-      ) {
-        retryCountRef.current += 1;
-        setConnectionState('connecting');
-        clearRetryTimer();
-        retryTimerRef.current = setTimeout(() => {
-          if (!isMounted) return;
-          if (peer.disconnected && !peer.destroyed) {
-            try {
-              peer.reconnect();
-            } catch {}
-          }
-          if (peer.open) {
-            dialDesktopHost(peer);
-          }
-        }, 2000);
-        return;
-      }
+      const peer = new Peer({
+        host: '0.peerjs.com',
+        port: 443,
+        path: '/',
+        secure: true,
+        debug: 2,
+        config: {
+          iceServers,
+        },
+      });
 
-      setErrorMsg(
-        'Could not reach your Desktop Solo Booth yet. Keep the Wireless Lens Bridge QR window open on your computer and tap Re-initialise.'
-      );
-      setConnectionState('error');
+      peer.on('open', () => {
+        if (!isMounted) {
+          peer.destroy();
+          return;
+        }
+        dialDesktopHost(peer);
+      });
+
+      peer.on('error', (err: any) => {
+        console.warn('[RemoteCamera] PeerJS signaling event:', err);
+        if (!isMounted) return;
+
+        const errType = String(err?.type || '');
+        if (
+          (errType === 'peer-unavailable' ||
+            errType === 'network' ||
+            errType === 'socket-error' ||
+            errType === 'server-error') &&
+          retryCountRef.current < 6
+        ) {
+          retryCountRef.current += 1;
+          setConnectionState('connecting');
+          clearRetryTimer();
+          retryTimerRef.current = setTimeout(() => {
+            if (!isMounted) return;
+            if (peer.disconnected && !peer.destroyed) {
+              try {
+                peer.reconnect();
+              } catch {}
+            }
+            if (peer.open) {
+              dialDesktopHost(peer);
+            }
+          }, 2000);
+          return;
+        }
+
+        setErrorMsg(
+          'Could not reach your Desktop Solo Booth yet. Keep the Wireless Lens Bridge QR window open on your computer and tap Re-initialise.'
+        );
+        setConnectionState('error');
+      });
+
+      peerRef.current = peer;
     });
-
-    peerRef.current = peer;
 
     return () => {
       isMounted = false;
