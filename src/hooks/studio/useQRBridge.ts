@@ -275,11 +275,14 @@ export function useQRBridge(memoryId: string | null) {
               console.warn('[QRBridge] Peer disconnected. Attempting automatic signaling reconnection...');
               peerInstance.reconnect();
             } else {
-              // Send a silent ping connection check through active connections
-              Object.values(peerInstance.connections).forEach((connArray: any) => {
+              // Send a silent ping connection check through active DataConnections (skip MediaConnections which lack .send)
+              Object.values(peerInstance.connections || {}).forEach((connArray: any) => {
+                if (!Array.isArray(connArray)) return;
                 connArray.forEach((conn: any) => {
-                  if (conn.open) {
+                  if (conn?.open && typeof conn.send === 'function') {
                     conn.send({ type: 'HEARTBEAT', timestamp: Date.now() });
+                  } else if (conn?.open) {
+                    console.debug('[QRBridge] Skipping heartbeat on non-data connection:', conn?.type || 'media');
                   }
                 });
               });
