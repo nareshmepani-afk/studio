@@ -3365,12 +3365,18 @@ export default function SoloStage({
     );
   };
   const renderRecording = () => (
-    <div className={cn("w-full min-h-full flex flex-col items-center justify-start my-auto relative pb-2 h-full transition-colors duration-1000", (isTableReadActive || captureModality === 'raw') ? "bg-[#030303]" : "")}>
+    <div
+      data-testid="SOLO_STAGE_RECORDING_SCROLL"
+      className={cn(
+        "w-full flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col items-center justify-start relative pb-28 transition-colors duration-1000",
+        (isTableReadActive || captureModality === 'raw') ? "bg-[#030303]" : ""
+      )}
+    >
        <div 
          ref={videoContainerRef}
          className={cn(
-           "w-full max-w-[96vw] 2xl:max-w-[1720px] relative overflow-hidden transition-all duration-1000",
-           !(isTableReadActive || captureModality === 'raw') ? "h-full min-h-[460px] max-h-[820px]" : "h-full min-h-[440px] max-h-[720px]",
+           "w-full max-w-[96vw] 2xl:max-w-[1720px] relative overflow-hidden shrink-0 transition-all duration-1000",
+           !(isTableReadActive || captureModality === 'raw') ? "h-[calc(100vh-210px)] min-h-[500px] max-h-[820px]" : "h-[calc(100vh-210px)] min-h-[460px] max-h-[720px]",
            isRecording ? 'ring-2 ring-rose-500/50 shadow-[0_0_120px_rgba(244,63,94,0.3)] scale-[1.01]' : 'shadow-2xl',
            (isTableReadActive || captureModality === 'raw') ? "bg-[#030303] border-sky-500/20" : "bg-black border border-white/10 rounded-[2.5rem] shadow-[0_0_100px_rgba(0,0,0,0.8)]",
            isRehearsing && "ring-2 ring-amber-500/50 border-amber-500/30"

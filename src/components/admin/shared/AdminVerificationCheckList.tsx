@@ -72,8 +72,18 @@ export function AdminVerificationCheckList({
   const [openDiagnostics, setOpenDiagnostics] = useState<Record<number, boolean>>({});
   const [pastingIdx, setPastingIdx] = useState<number | null>(null);
 
-  const effectiveMap = resolveEffectiveCheckMap(checks.length, checkResults, legacyCheckedIndices);
-  const summary = deriveCheckSummaryCounts(checks.length, checkResults, legacyCheckedIndices);
+  const effectiveMap = resolveEffectiveCheckMap(
+    checks.length,
+    checkResults,
+    legacyCheckedIndices,
+    checks
+  );
+  const summary = deriveCheckSummaryCounts(
+    checks.length,
+    checkResults,
+    legacyCheckedIndices,
+    checks
+  );
 
   const updateItem = (
     idx: number,
@@ -101,7 +111,7 @@ export function AdminVerificationCheckList({
     if (nextStatus === 'FAIL') {
       setOpenDrawers((prev) => ({ ...prev, [idx]: true }));
     }
-    updateItem(idx, { status: nextStatus }, true);
+    updateItem(idx, { status: nextStatus, retestRequested: false }, true);
   };
 
   const handleDrawerPaste = async (idx: number, e: React.ClipboardEvent) => {
@@ -335,6 +345,26 @@ export function AdminVerificationCheckList({
                   </button>
                 </div>
               </div>
+
+              {/* Standard Retest Provenance Banner (shown when a previously FAILed check is fixed & ready to retest) */}
+              {entry?.retestRequested && (
+                <div
+                  data-testid={`${rowTestIdPrefix}-retest-banner-${idx}`}
+                  className="rounded-lg border border-sky-500/45 bg-sky-950/35 px-3 py-2 text-[11px] font-mono text-sky-200 flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div>
+                    <span className="font-bold text-sky-300 uppercase tracking-wider">
+                      🔧 Fix Applied{entry.fixAppliedAtIso ? ` (${new Date(entry.fixAppliedAtIso).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })})` : ''}:
+                    </span>{' '}
+                    <span className="text-slate-100">
+                      {entry.fixDetails || 'Ready to retest — please verify and click Pass or Fail.'}
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-200 text-[10px] font-bold uppercase shrink-0">
+                    Please Retest
+                  </span>
+                </div>
+              )}
 
               {/* Inline Per-Check Feedback & Screenshot/Clip/Log Drawer */}
               {isDrawerOpen && (

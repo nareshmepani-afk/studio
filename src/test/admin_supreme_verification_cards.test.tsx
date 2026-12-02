@@ -186,4 +186,58 @@ describe('Supreme /admin Verification Cards & Per-Check Evidence Engine', () => 
     );
     expect(patchDrRes.status).toBe(403);
   });
+
+  it('auto-marks [Auto-Verified checks as PASS and renders Fix Applied + Retest Provenance banner on previously failed checks', () => {
+    const reportWithAutoAndRetest: BugReportRecord = {
+      reportId: 'bug_retest_and_auto',
+      traceId: 'trc_retest',
+      userId: 'u1',
+      userEmail: 'nareshmepani@hotmail.com',
+      path: '/studio',
+      appVersion: 'v1.1.0-beta',
+      userAgent: 'Chrome',
+      title: 'Retest & Auto-Verify Check',
+      description: 'Tests auto-pass and retest provenance.',
+      verificationChecks: [
+        'Manual UI check ready to retest',
+        '[Auto-Verified by Vitest 3/3 PASS] Backend sanitizer invariant',
+      ],
+      checkResults: {
+        '0': {
+          status: 'PENDING',
+          retestRequested: true,
+          fixAppliedAtIso: '2026-12-02T15:50:00.000Z',
+          fixDetails: 'SHA 8dea6e9 — Added same-Wi-Fi retest note.',
+        },
+      },
+      status: 'FIXED_ON_DEV',
+      createdAt: 1796200000000,
+      createdAtIso: '2026-12-02T15:00:00.000Z',
+      updatedAt: 1796200000000,
+      environmentHost: 'https://dev.memoryweaver.studio',
+      planeIssueId: null,
+      resolutionNotes: '',
+    };
+
+    const onUpdate = vi.fn().mockResolvedValue(undefined);
+    const { getByTestId } = render(
+      React.createElement(AdminBugSignOffCard, {
+        report: reportWithAutoAndRetest,
+        liveCommitSha: '8dea6e9',
+        onUpdate,
+      })
+    );
+
+    // Check #1 displays Fix Applied + Please Retest provenance banner
+    const banner = getByTestId('bug-check-row-bug_retest_and_auto-retest-banner-0');
+    expect(banner.textContent).toContain('Fix Applied');
+    expect(banner.textContent).toContain('SHA 8dea6e9');
+    expect(banner.textContent).toContain('Please Retest');
+
+    // Check #2 ([Auto-Verified...]) is automatically checked as PASS
+    const autoCheckbox = getByTestId(
+      'bug-assertion-check-bug_retest_and_auto-1'
+    ) as HTMLInputElement;
+    expect(autoCheckbox.checked).toBe(true);
+  });
 });

@@ -88,7 +88,12 @@ export function AdminBugSignOffCard({
       : [];
 
   const [checkResults, setCheckResults] = useState<AdminCheckResultsMap>(() =>
-    resolveEffectiveCheckMap(meta.verificationChecks.length, r.checkResults, initialCheckedIndices)
+    resolveEffectiveCheckMap(
+      meta.verificationChecks.length,
+      r.checkResults,
+      initialCheckedIndices,
+      meta.verificationChecks
+    )
   );
   const [checkedIndices, setCheckedIndices] = useState<number[]>(initialCheckedIndices);
   const [cardAttachments, setCardAttachments] = useState<AdminEvidenceAttachment[]>(
@@ -179,7 +184,8 @@ export function AdminBugSignOffCard({
   const checkSummary = deriveCheckSummaryCounts(
     meta.verificationChecks.length,
     checkResults,
-    checkedIndices
+    checkedIndices,
+    meta.verificationChecks
   );
 
   const statusBadgeStyle =

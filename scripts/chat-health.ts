@@ -160,7 +160,9 @@ export function runChatHealthAudit(maxChats = 8): void {
       ).padStart(2)} files | ${dateStr}Z | ${r.advice}`
     );
   }
-  console.log('');
+  console.log(
+    '\nℹ️  Note: /compact is a manual button/command you type when Antigravity warns your thread is over 250 KB (or right after a push finishes).\n'
+  );
 }
 
 const isDirectRun =

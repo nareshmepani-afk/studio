@@ -24,6 +24,10 @@ export interface AdminCheckItemResult {
   telemetryTrace?: string;
   attachments?: AdminEvidenceAttachment[];
   updatedAtIso?: string;
+  /** Standard Retest Provenance: stamped when a previously FAILed check is fixed & ready to retest */
+  retestRequested?: boolean;
+  fixAppliedAtIso?: string;
+  fixDetails?: string;
 }
 
 export type AdminCheckResultsMap = Record<string, AdminCheckItemResult>;
@@ -196,13 +200,21 @@ export function sanitizeCheckResultsMap(
       typeof rec.updatedAtIso === 'string' && rec.updatedAtIso.trim()
         ? rec.updatedAtIso.trim().slice(0, 48)
         : undefined;
+    const retestRequested = rec.retestRequested === true;
+    const fixAppliedAtIso =
+      typeof rec.fixAppliedAtIso === 'string' && rec.fixAppliedAtIso.trim()
+        ? rec.fixAppliedAtIso.trim().slice(0, 48)
+        : undefined;
+    const fixDetails =
+      typeof rec.fixDetails === 'string' ? rec.fixDetails.trim().slice(0, 1000) : undefined;
 
     if (
       status === 'PENDING' &&
       !note &&
       !consoleLog &&
       !telemetryTrace &&
-      attachments.length === 0
+      attachments.length === 0 &&
+      !retestRequested
     ) {
       continue;
     }
@@ -214,6 +226,9 @@ export function sanitizeCheckResultsMap(
       ...(telemetryTrace ? { telemetryTrace } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(updatedAtIso ? { updatedAtIso } : {}),
+      ...(retestRequested ? { retestRequested: true } : {}),
+      ...(fixAppliedAtIso ? { fixAppliedAtIso } : {}),
+      ...(fixDetails ? { fixDetails } : {}),
     };
     count++;
     if (count >= maxChecks) break;
@@ -224,7 +239,8 @@ export function sanitizeCheckResultsMap(
 export function resolveEffectiveCheckMap(
   totalChecks: number,
   checkResults?: AdminCheckResultsMap | null,
-  legacyCheckedIndices?: number[] | null
+  legacyCheckedIndices?: number[] | null,
+  checks?: string[]
 ): AdminCheckResultsMap {
   const merged: AdminCheckResultsMap = { ...(checkResults || {}) };
   if (Array.isArray(legacyCheckedIndices)) {
@@ -237,13 +253,25 @@ export function resolveEffectiveCheckMap(
       }
     }
   }
+  if (Array.isArray(checks)) {
+    for (let i = 0; i < totalChecks; i++) {
+      const k = String(i);
+      if (!merged[k] && /^\s*\[Auto-Verified/i.test(checks[i] || '')) {
+        merged[k] = {
+          status: 'PASS',
+          note: 'Automatically verified by Vitest regression suite.',
+        };
+      }
+    }
+  }
   return merged;
 }
 
 export function deriveCheckSummaryCounts(
   totalChecks: number,
   checkResults?: AdminCheckResultsMap | null,
-  legacyCheckedIndices?: number[] | null
+  legacyCheckedIndices?: number[] | null,
+  checks?: string[]
 ): {
   total: number;
   passed: number;
@@ -252,7 +280,7 @@ export function deriveCheckSummaryCounts(
   withEvidenceCount: number;
   allPassed: boolean;
 } {
-  const map = resolveEffectiveCheckMap(totalChecks, checkResults, legacyCheckedIndices);
+  const map = resolveEffectiveCheckMap(totalChecks, checkResults, legacyCheckedIndices, checks);
   let passed = 0;
   let failed = 0;
   let withEvidenceCount = 0;

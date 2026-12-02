@@ -169,6 +169,39 @@ export async function readBugReports(argv: string[] = process.argv.slice(2)) {
       updates.cardId = Number.isInteger(Number(cardRaw)) && Number(cardRaw) > 0 ? Number(cardRaw) : null;
     }
 
+    // Standard Retest Provenance: whenever marking FIXED_ON_DEV, automatically transition any
+    // previously FAILed checks (or --retest-check=<idx>) into PENDING + retestRequested with date/time & fix details.
+    if (updates.status === 'FIXED_ON_DEV') {
+      const existingSnap = await adminDb.collection('bug_reports').doc(reportId).get().catch(() => null);
+      const existingData = existingSnap?.exists ? (existingSnap.data() as Partial<BugReportRecord>) : null;
+      const retestIdxArg = readArgValue(argv, 'retest-check');
+      const explicitIndices = retestIdxArg
+        ? new Set(retestIdxArg.split(',').map((s) => s.trim()).filter(Boolean))
+        : null;
+      if (existingData?.checkResults && typeof existingData.checkResults === 'object') {
+        const nextCheckResults = { ...existingData.checkResults };
+        const nowIso = new Date().toISOString();
+        const shaTag = updates.fixedInCommitSha ? `SHA ${String(updates.fixedInCommitSha).slice(0, 7)} — ` : '';
+        const detailText = `${shaTag}${String(updates.resolutionNotes || existingData.resolutionNotes || 'Updated build ready to retest.')}`;
+        let changed = false;
+        for (const [k, entry] of Object.entries(nextCheckResults)) {
+          if (entry && (entry.status === 'FAIL' || explicitIndices?.has(k))) {
+            nextCheckResults[k] = {
+              ...entry,
+              status: 'PENDING',
+              retestRequested: true,
+              fixAppliedAtIso: nowIso,
+              fixDetails: detailText.slice(0, 1000),
+            };
+            changed = true;
+          }
+        }
+        if (changed) {
+          updates.checkResults = nextCheckResults;
+        }
+      }
+    }
+
     await adminDb.collection('bug_reports').doc(reportId).set(updates, { merge: true });
     console.log(`✅ Updated ${reportId} in Firestore:`, JSON.stringify(updates));
   }

@@ -360,8 +360,8 @@ describe('🚀 MW-266: First Flight Micro-Onboarding & Zero-Contamination Shield
     expect(soloStageContent).toContain('prompterDragOffset');
     expect(soloStageContent).toContain("isTheaterExpanded ? 'Exit Theatre' : 'Theatre View'");
 
-    // Prevent negative top flex overflow so buttons above "SYNCING REMOTE" are always visible
-    expect(soloStageContent).toContain('w-full min-h-full flex flex-col items-center justify-start my-auto relative pb-2');
+    // Prevent negative top flex overflow and allow scrolling above STAGE CONTROLS on DPI-scaled laptops (MW-454)
+    expect(soloStageContent).toContain('overflow-y-auto custom-scrollbar flex flex-col items-center justify-start relative pb-28');
     expect(soloStageContent).toContain('top: "64px"');
 
     // AI Director Interview Active panel Minimise/Expand controls

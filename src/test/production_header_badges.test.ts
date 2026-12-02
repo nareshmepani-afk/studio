@@ -48,5 +48,10 @@ describe('MW-411: Desktop Soundstage Authority Detection, Passive Status Tags & 
     expect(lobbySource).toContain('justify-start');
     expect(lobbySource).not.toContain('xl:justify-center');
     expect(lobbySource).toContain('pb-40');
+
+    const soloStagePath = path.resolve(process.cwd(), 'src/components/studio/SoloStage.tsx');
+    const soloStageSource = fs.readFileSync(soloStagePath, 'utf-8');
+    expect(soloStageSource).toContain('data-testid="SOLO_STAGE_RECORDING_SCROLL"');
+    expect(soloStageSource).toContain('overflow-y-auto custom-scrollbar flex flex-col items-center justify-start relative pb-28');
   });
 });

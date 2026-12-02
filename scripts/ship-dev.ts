@@ -224,6 +224,7 @@ async function main() {
       const qaOut = execFileSync('npx.cmd', qaArgs, {
         encoding: 'utf8',
         stdio: ['ignore', 'pipe', 'pipe'],
+        shell: process.platform === 'win32',
       });
       appendLog(`qa:bugs --mark-fixed ${reportId}`, qaOut);
       console.log(`✅ Marked FIXED_ON_DEV: ${reportId} @ ${headSha.slice(0, 8)}`);
