@@ -25,6 +25,7 @@ export function RemoteCameraView() {
   const peerRef = useRef<Peer | null>(null);
   const callRef = useRef<any>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handshakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryCountRef = useRef<number>(0);
   const isStartingCameraRef = useRef<boolean>(false);
 
@@ -224,24 +225,28 @@ export function RemoteCameraView() {
         callRef.current = call;
 
         if (call) {
-          let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
           const clearHandshakeTimer = () => {
-            if (handshakeTimer) {
-              clearTimeout(handshakeTimer);
-              handshakeTimer = null;
+            if (handshakeTimerRef.current) {
+              clearTimeout(handshakeTimerRef.current);
+              handshakeTimerRef.current = null;
             }
           };
+          clearHandshakeTimer();
 
-          const pcState = (call as any).peerConnection?.iceConnectionState;
-          if (pcState === 'connected' || pcState === 'completed') {
+          const pc = (call as any).peerConnection;
+          const pcState = pc?.iceConnectionState;
+          const pcConnState = pc?.connectionState;
+          if (pcState === 'connected' || pcState === 'completed' || pcConnState === 'connected') {
             setConnectionState('connected');
           } else {
             setConnectionState('connecting');
-            if ((call as any).peerConnection) {
-              handshakeTimer = setTimeout(() => {
+            if (pc) {
+              handshakeTimerRef.current = setTimeout(() => {
                 if (!isMounted) return;
-                const latestIce = (call as any).peerConnection?.iceConnectionState;
-                if (latestIce === 'connected' || latestIce === 'completed') {
+                const latestPc = (call as any).peerConnection;
+                const latestIce = latestPc?.iceConnectionState;
+                const latestConn = latestPc?.connectionState;
+                if (latestIce === 'connected' || latestIce === 'completed' || latestConn === 'connected') {
                   setConnectionState('connected');
                 } else {
                   setErrorMsg(
@@ -249,7 +254,7 @@ export function RemoteCameraView() {
                   );
                   setConnectionState('error');
                 }
-              }, 10000);
+              }, 20000);
             }
           }
           call.on?.('iceStateChanged', (iceState: RTCIceConnectionState) => {
@@ -277,6 +282,7 @@ export function RemoteCameraView() {
             }
           });
           call.on?.('error', (callErr: any) => {
+            clearHandshakeTimer();
             console.warn('[RemoteCamera] MediaCall warning:', callErr);
           });
         }
@@ -355,17 +361,37 @@ export function RemoteCameraView() {
     return () => {
       isMounted = false;
       clearRetryTimer();
+      if (handshakeTimerRef.current) {
+        clearTimeout(handshakeTimerRef.current);
+        handshakeTimerRef.current = null;
+      }
     };
   }, [sessionId, stream]);
 
   const handleManualReinitialise = () => {
     retryCountRef.current = 0;
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+    if (handshakeTimerRef.current) {
+      clearTimeout(handshakeTimerRef.current);
+      handshakeTimerRef.current = null;
+    }
+    if (callRef.current) {
+      try {
+        callRef.current.close();
+      } catch {}
+      callRef.current = null;
+    }
     if (peerRef.current) {
       try {
         peerRef.current.destroy();
       } catch {}
       peerRef.current = null;
     }
+    setErrorMsg(null);
+    setConnectionState('connecting');
     void startCamera(facingMode);
   };
 

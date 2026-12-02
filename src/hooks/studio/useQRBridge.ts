@@ -180,6 +180,11 @@ export function useQRBridge(memoryId: string | null) {
 
           call.on?.('iceStateChanged', (iceState: RTCIceConnectionState) => {
             if (!isMounted) return;
+            const pcConnState = (call as any).peerConnection?.connectionState;
+            console.log('[useQRBridge] ICE state transition:', {
+              iceConnectionState: iceState,
+              connectionState: pcConnState,
+            });
             if ((iceState === 'connected' || iceState === 'completed') && pendingStream) {
               promoteRemoteStream(pendingStream);
             } else if (iceState === 'failed') {
