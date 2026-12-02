@@ -40,4 +40,13 @@ describe('MW-411: Desktop Soundstage Authority Detection, Passive Status Tags & 
     expect(deckSource).toContain('Promote this mobile recording to a 5-Act Desktop Studio Master');
     expect(deckSource).toContain('Practice Sandbox — Rehearse scripting, AI weaving, and teleprompter recording');
   });
+
+  it('MW-454: StudioLobby Stage Door uses justify-start (no xl:justify-center top clip) and pb-40 bottom clearance above STAGE CONTROLS', () => {
+    const lobbyPath = path.resolve(process.cwd(), 'src/components/studio/StudioLobby.tsx');
+    const lobbySource = fs.readFileSync(lobbyPath, 'utf-8');
+    expect(lobbySource).toContain('data-testid="STUDIO_LOBBY_STAGE_DOOR"');
+    expect(lobbySource).toContain('justify-start');
+    expect(lobbySource).not.toContain('xl:justify-center');
+    expect(lobbySource).toContain('pb-40');
+  });
 });

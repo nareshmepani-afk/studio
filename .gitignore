@@ -25,6 +25,7 @@ certificates/
 
 # Development / Temporary Files
 tmp/
+.tmp/
 test-results/
 *.js
 !next.config.mjs

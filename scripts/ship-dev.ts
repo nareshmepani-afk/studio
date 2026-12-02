@@ -1,32 +1,99 @@
 #!/usr/bin/env tsx
 /**
- * scripts/ship-dev.ts — Zero-Credit Local One-Shot Build, Push & Staging Rollout Watcher
+ * scripts/ship-dev.ts — Quiet 1-Turn Build, Commit, Push, Staging Rollout & Sign-Off Runner
  *
- * Replaces 5-7 multi-turn AI polling wakeups with a single local Node command:
- *   1. Runs `npx.cmd tsc --noEmit` + `npm.cmd run build`
- *   2. Restores incidental build churn (tsconfig.tsbuildinfo, generated manifest/qaHtmlContent)
- *   3. Optionally commits staged changes if `--commit="message"` is provided
- *   4. Runs `git push origin dev` (which executes .husky/pre-push Vitest gate)
- *   5. Polls https://dev.memoryweaver.studio/api/version every 20s via Node native https
- *      until the live commitSha matches the pushed HEAD (max 10 minutes)
+ * Pipes verbose tsc / next build / pre-push Vitest stdout to `.tmp/ship-dev.log` and prints
+ * a <1 KB summary (plus post-compaction `chat:health` audit) so batch pushes stay fast and
+ * token-lean.
  *
  * Usage:
  *   npm.cmd run ship:dev
- *   npm.cmd run ship:dev -- --skip-build          # if build already verified
- *   npm.cmd run ship:dev -- --poll-only           # only watch /api/version for current HEAD
+ *   npm.cmd run ship:dev -- --commit="fix(studio): ..." --mark-fixed=bug_mw_454 --plane=MW-454 --notes="..."
+ *   npm.cmd run ship:dev -- --skip-build
+ *   npm.cmd run ship:dev -- --poll-only
+ *   npm.cmd run ship:dev -- --verbose
  */
 
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import fs from 'node:fs';
 import https from 'node:https';
+import path from 'node:path';
 import { runChatHealthAudit } from './chat-health';
 
 const STAGING_VERSION_URL = 'https://dev.memoryweaver.studio/api/version';
 const POLL_INTERVAL_MS = 20_000;
-const MAX_WAIT_MS = 10 * 60 * 1000;
+const MAX_WAIT_MS = 12 * 60 * 1000;
+const LOG_DIR = path.resolve(process.cwd(), '.tmp');
+const LOG_FILE = path.join(LOG_DIR, 'ship-dev.log');
 
-function run(cmd: string) {
-  console.log(`\n▶ ${cmd}`);
-  execSync(cmd, { stdio: 'inherit' });
+function readFlag(args: string[], name: string): string | undefined {
+  const prefix = `--${name}=`;
+  const match = args.find((a) => a.startsWith(prefix));
+  if (match) return match.slice(prefix.length);
+  const idx = args.indexOf(`--${name}`);
+  if (idx >= 0 && idx + 1 < args.length && !args[idx + 1].startsWith('--')) {
+    return args[idx + 1];
+  }
+  return undefined;
+}
+
+function appendLog(header: string, content: string) {
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  fs.appendFileSync(LOG_FILE, `\n=== ${header} (${new Date().toISOString()}) ===\n${content}\n`, 'utf8');
+}
+
+function extractSummaryHint(output: string): string {
+  const testFilesMatch = output.match(/Test Files\s+[^\r\n]+/);
+  const testsMatch = output.match(/Tests\s+[^\r\n]+/);
+  if (testFilesMatch || testsMatch) {
+    return [testFilesMatch?.[0]?.trim(), testsMatch?.[0]?.trim()].filter(Boolean).join(' | ');
+  }
+  const staticPagesMatch = output.match(/Generating static pages \((\d+\/\d+)\)/);
+  if (staticPagesMatch) {
+    return `Static pages ${staticPagesMatch[1]}`;
+  }
+  return 'OK';
+}
+
+function runStep(label: string, cmd: string, verbose: boolean): string {
+  const t0 = Date.now();
+  if (verbose) {
+    console.log(`\n▶ ${label}: ${cmd}`);
+    execSync(cmd, { stdio: 'inherit' });
+    return 'OK';
+  }
+
+  try {
+    const out = execSync(cmd, {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    const sec = ((Date.now() - t0) / 1000).toFixed(1);
+    appendLog(label, out);
+    const hint = extractSummaryHint(out);
+    console.log(`✅ ${label} (${sec}s) — ${hint}`);
+    return out;
+  } catch (err: any) {
+    const stdout = String(err?.stdout || '');
+    const stderr = String(err?.stderr || '');
+    const combined = `${stdout}\n${stderr}`.trim();
+    appendLog(`${label} [FAILED]`, combined);
+    const tail = combined.split(/\r?\n/).slice(-40).join('\n');
+    console.error(`\n❌ ${label} failed. Last 40 lines (full log: .tmp/ship-dev.log):\n${tail}`);
+    throw err;
+  }
+}
+
+function restoreBuildChurn() {
+  try {
+    execSync(
+      'git checkout -- tsconfig.tsbuildinfo src/lib/qa/qaHtmlContent.ts docs/living-manifest.md src/app/admin/living-manifest.json',
+      { stdio: 'ignore' }
+    );
+  } catch {
+    // Ignore if files are already clean
+  }
 }
 
 function getHeadSha(): string {
@@ -62,29 +129,33 @@ function probeVersion(): Promise<{ status: number; commitSha?: string; raw: stri
   });
 }
 
-async function waitForRollout(targetSha: string) {
+async function waitForRollout(targetSha: string, verbose: boolean) {
   const shortTarget = targetSha.slice(0, 7);
   const startedAt = Date.now();
-  console.log(`\n🔭 Watching ${STAGING_VERSION_URL} for commitSha=${shortTarget}...`);
+  console.log(`🔭 Watching ${STAGING_VERSION_URL} for commitSha=${shortTarget}...`);
 
   while (Date.now() - startedAt < MAX_WAIT_MS) {
     try {
       const res = await probeVersion();
       const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
       if (res.status === 200 && res.commitSha && targetSha.startsWith(res.commitSha)) {
-        console.log(`\n✅ LIVE ON STAGING (${elapsedSec}s): ${res.raw}\n`);
+        console.log(`✅ LIVE ON STAGING (${elapsedSec}s): ${res.raw}`);
         return;
       }
-      console.log(
-        `  [${elapsedSec}s] HTTP ${res.status} | live=${res.commitSha || 'unknown'} (waiting for ${shortTarget})`
-      );
+      if (verbose) {
+        console.log(
+          `  [${elapsedSec}s] HTTP ${res.status} | live=${res.commitSha || 'unknown'} (waiting for ${shortTarget})`
+        );
+      }
     } catch (err: any) {
-      console.warn(`  [probe warning] ${err?.message || err}`);
+      if (verbose) {
+        console.warn(`  [probe warning] ${err?.message || err}`);
+      }
     }
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS));
   }
 
-  console.error(`\n❌ Timed out after 10m waiting for ${shortTarget} on ${STAGING_VERSION_URL}`);
+  console.error(`\n❌ Timed out after 12m waiting for ${shortTarget} on ${STAGING_VERSION_URL}`);
   process.exit(1);
 }
 
@@ -92,6 +163,11 @@ async function main() {
   const args = process.argv.slice(2);
   const skipBuild = args.includes('--skip-build');
   const pollOnly = args.includes('--poll-only');
+  const verbose = args.includes('--verbose');
+  const commitMsg = readFlag(args, 'commit');
+  const markFixedRaw = readFlag(args, 'mark-fixed');
+  const planeId = readFlag(args, 'plane');
+  const notes = readFlag(args, 'notes');
 
   const branch = getBranch();
   if (branch !== 'dev') {
@@ -99,25 +175,61 @@ async function main() {
     process.exit(1);
   }
 
+  fs.mkdirSync(LOG_DIR, { recursive: true });
+  fs.writeFileSync(LOG_FILE, `ship:dev started at ${new Date().toISOString()}\n`, 'utf8');
+
   if (!pollOnly) {
     if (!skipBuild) {
-      run('npx.cmd tsc --noEmit');
-      run('npm.cmd run build');
-      try {
-        execSync(
-          'git checkout -- tsconfig.tsbuildinfo src/lib/qa/qaHtmlContent.ts docs/living-manifest.md src/app/admin/living-manifest.json',
-          { stdio: 'ignore' }
-        );
-      } catch {
-        // Ignore if files are already clean
+      runStep('Typecheck (tsc --noEmit)', 'npx.cmd tsc --noEmit', verbose);
+      runStep('Production Build (next build)', 'npm.cmd run build', verbose);
+      restoreBuildChurn();
+    }
+
+    if (commitMsg) {
+      execSync('git add -A', { stdio: 'ignore' });
+      const statusOut = execSync('git status --porcelain', { encoding: 'utf8' }).trim();
+      if (statusOut) {
+        const out = execFileSync('git', ['commit', '-m', commitMsg], {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        appendLog('Git Commit', out);
+        console.log(`✅ Git Commit (${getHeadSha().slice(0, 8)}) — ${commitMsg}`);
+      } else {
+        console.log('ℹ️  Working tree clean — skipping commit.');
       }
     }
 
-    run('git push origin dev');
+    runStep('Git Push + Pre-Push Vitest Gate', 'git push origin dev', verbose);
   }
 
   const headSha = getHeadSha();
-  await waitForRollout(headSha);
+  await waitForRollout(headSha, verbose);
+
+  if (markFixedRaw) {
+    const ids = markFixedRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const reportId of ids) {
+      const qaArgs = [
+        'tsx',
+        'scripts/read-bug-reports.ts',
+        '--mark-fixed',
+        `--report-id=${reportId}`,
+        `--sha=${headSha.slice(0, 8)}`,
+      ];
+      if (planeId && ids.length === 1) qaArgs.push(`--plane=${planeId}`);
+      if (notes) qaArgs.push(`--notes=${notes}`);
+      const qaOut = execFileSync('npx.cmd', qaArgs, {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      appendLog(`qa:bugs --mark-fixed ${reportId}`, qaOut);
+      console.log(`✅ Marked FIXED_ON_DEV: ${reportId} @ ${headSha.slice(0, 8)}`);
+    }
+  }
+
   runChatHealthAudit(5);
 }
 
