@@ -224,17 +224,41 @@ export function RemoteCameraView() {
         callRef.current = call;
 
         if (call) {
+          let handshakeTimer: ReturnType<typeof setTimeout> | null = null;
+          const clearHandshakeTimer = () => {
+            if (handshakeTimer) {
+              clearTimeout(handshakeTimer);
+              handshakeTimer = null;
+            }
+          };
+
           const pcState = (call as any).peerConnection?.iceConnectionState;
           if (pcState === 'connected' || pcState === 'completed') {
             setConnectionState('connected');
           } else {
             setConnectionState('connecting');
+            if ((call as any).peerConnection) {
+              handshakeTimer = setTimeout(() => {
+                if (!isMounted) return;
+                const latestIce = (call as any).peerConnection?.iceConnectionState;
+                if (latestIce === 'connected' || latestIce === 'completed') {
+                  setConnectionState('connected');
+                } else {
+                  setErrorMsg(
+                    'P2P video handshake timed out. Connect your phone and computer to the same Wi-Fi network (turn off mobile data), then tap Re-initialise.'
+                  );
+                  setConnectionState('error');
+                }
+              }, 10000);
+            }
           }
           call.on?.('iceStateChanged', (iceState: RTCIceConnectionState) => {
             if (!isMounted) return;
             if (iceState === 'connected' || iceState === 'completed') {
+              clearHandshakeTimer();
               setConnectionState('connected');
             } else if (iceState === 'failed') {
+              clearHandshakeTimer();
               setErrorMsg(
                 'Direct video stream was blocked by network firewall. Connect your phone and computer to the same Wi-Fi network (turn off mobile data), then tap Re-initialise.'
               );
@@ -243,9 +267,11 @@ export function RemoteCameraView() {
           });
           // Fallback for unit-test mocks without peerConnection
           if (!(call as any).peerConnection) {
+            clearHandshakeTimer();
             setConnectionState('connected');
           }
           call.on?.('close', () => {
+            clearHandshakeTimer();
             if (isMounted) {
               setConnectionState('camera_active');
             }
