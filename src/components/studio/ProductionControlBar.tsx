@@ -234,9 +234,9 @@ export const ProductionControlBar: React.FC<ProductionControlBarProps> = ({
       console.log("[ProductionControlBar] Act Incomplete. Missing:", missingRequirements);
 
       if (currentStage === 0) {
-        const reqList = missingRequirements.length > 0 ? missingRequirements.join(', ') : "Mandatory narrative catalysts incomplete.";
-        toast.error("CATALYSTS REQUIRED", {
-          description: `Please complete required narrative anchors: ${reqList}`,
+        const reqList = missingRequirements.length > 0 ? missingRequirements.join(', ') : "Mandatory memory details incomplete.";
+        toast.error("MEMORY DETAILS REQUIRED", {
+          description: `Please complete required memory details: ${reqList}`,
           icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
           action: {
             label: "Take Me There ↗",

@@ -1296,8 +1296,8 @@ export default function SoloStage({
     }
     if (modalityMode === 'interview' || isInterviewMode) {
       setIsInterviewMode(true);
-      setPrompterLayout('center');
     }
+    setPrompterLayout('center');
     startCapture();
   }, [isCameraActive, modalityMode, isInterviewMode, startCapture]);
 

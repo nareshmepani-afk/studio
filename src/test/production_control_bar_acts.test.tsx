@@ -184,7 +184,7 @@ describe('ProductionControlBar: Act-Specific Guidance & UK English Invariants', 
       fireEvent.click(btn);
 
       expect(toast.error).toHaveBeenCalledWith(
-        'CATALYSTS REQUIRED',
+        'MEMORY DETAILS REQUIRED',
         expect.objectContaining({
           description: expect.stringContaining('Theatrical Title, City / Venue'),
           action: expect.objectContaining({

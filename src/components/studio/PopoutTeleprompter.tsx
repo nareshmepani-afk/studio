@@ -1072,13 +1072,12 @@ export const PopoutTeleprompter: React.FC = () => {
       <AnimatePresence>
         {showHelper && (
           <motion.div
-            initial={{ opacity: 0, y: -20, x: '-50%' }}
+            initial={{ opacity: 0, y: 20, x: '-50%' }}
             animate={{ opacity: 1, y: 0, x: '-50%' }}
-            exit={{ opacity: 0, y: -20, x: '-50%' }}
+            exit={{ opacity: 0, y: 20, x: '-50%' }}
             transition={{ duration: 0.3 }}
             className={cn(
-              "absolute left-1/2 -translate-x-1/2 z-40 flex items-center gap-4 bg-zinc-950/95 border border-white/10 rounded-2xl px-5 py-3 text-xs font-mono text-zinc-300 shadow-2xl backdrop-blur-md pointer-events-auto transition-all duration-300",
-              showSelfie ? "top-52" : "top-20"
+              "fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-4 bg-zinc-950/95 border border-white/10 rounded-2xl px-5 py-3 text-xs font-mono text-zinc-300 shadow-2xl backdrop-blur-md pointer-events-auto transition-all duration-300"
             )}
           >
             <div className="flex items-center gap-3.5">

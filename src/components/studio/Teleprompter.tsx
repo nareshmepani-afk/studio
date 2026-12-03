@@ -1310,6 +1310,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
 
     if (!isProgrammatic) {
       lastProgrammaticScrollTop.current = -1;
+      scrollAccumulatorRef.current = container.scrollTop;
 
       // Only broadcast scroll and sentence changes if triggered by direct user interaction
       if (isUserInteractingRef.current) {
@@ -1838,6 +1839,16 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
               <p className="text-xs text-zinc-400">Position yourself in front of the lens. Arming recording in {countdown}s...</p>
             </div>
           </div>
+        )}
+
+        {!isScrolling && modalityMode !== 'interview' && !isMini && !countdown && (
+          <button
+            type="button"
+            onClick={toggleScrolling}
+            className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1.5 rounded-full bg-zinc-950/90 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/80 text-[11px] font-bold tracking-wide shadow-lg backdrop-blur-md transition-all"
+          >
+            ▶ Resume (Space)
+          </button>
         )}
 
         {/* Left Column: Script Viewport */}
