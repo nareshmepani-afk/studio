@@ -97,13 +97,15 @@ function ProductionDeckConnector() {
   }, [authLoading, user?.uid, editMemoryId]);
 
   const handleUpdate = async (updatedData: any) => {
+    // Merge with existing memoryData so partial autosaves never drop title or memoryCoordinates
+    const mergedData = { ...(memoryData || {}), ...updatedData };
     // Optimistic UI update so TipTap/Sensory Bridge feels fast
-    setMemoryData(updatedData); 
+    setMemoryData(mergedData);
     
     if (!user?.uid) return;
 
     try {
-      const { id, ...dataToSave } = updatedData;
+      const { id, ...dataToSave } = mergedData;
       
       if (activeMemoryId) {
          // Record exists natively, run sequential updates
