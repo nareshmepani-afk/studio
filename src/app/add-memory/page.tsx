@@ -207,10 +207,12 @@ function ProductionDeckConnector() {
         }
 
         const memoriesRef = collection(db, 'users', user.uid, 'memories');
+        const nowIso = new Date().toISOString();
         const createPromise = addDoc(memoriesRef, {
           ...cleanData,
           promptId: resolvedPromptId,
-          createdAt: new Date().toISOString(),
+          createdAt: cleanData.createdAt || nowIso,
+          sortOrder: cleanData.sortOrder ?? Date.now(),
         }).then((newDoc) => {
           activeMemoryIdRef.current = newDoc.id;
           setActiveMemoryId(newDoc.id);

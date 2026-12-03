@@ -154,6 +154,13 @@ export function useMemoryPersistence({
 
   // 2. Recovery on Mount
   useEffect(() => {
+    const isFreshCustomAddMemory =
+      typeof window !== 'undefined' &&
+      window.location.pathname.startsWith('/add-memory') &&
+      !new URLSearchParams(window.location.search).get('editMemoryId') &&
+      !data?.id;
+    if (isFreshCustomAddMemory) return;
+
     const id = data?.id || data?.promptId || 'unknown';
     const backup = localStorage.getItem(`mw_draft_${id}`) || 
                    localStorage.getItem(`draft_hook_${id}`) || 

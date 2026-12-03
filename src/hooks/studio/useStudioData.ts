@@ -300,11 +300,29 @@ export function useStudioData(userId: string | undefined) {
       });
 
       // 2. Correlate custom scenes created via [+ Add Scene] (Personal Production)
-      const customMemories = memories.filter((m) => {
-        const isCustom = m.promptId === 'custom' || (m as any).isCustom;
-        const matchesGroup = (m as any).groupId === part.id;
-        return isCustom && matchesGroup;
-      });
+      const toSortMillis = (val: any): number => {
+        if (typeof val === 'number' && Number.isFinite(val)) return val;
+        if (typeof val === 'string') {
+          const parsed = Date.parse(val);
+          if (Number.isFinite(parsed)) return parsed;
+        }
+        if (val && typeof val.toMillis === 'function') return val.toMillis();
+        if (val && typeof val.seconds === 'number') return val.seconds * 1000;
+        return Number.MAX_SAFE_INTEGER;
+      };
+
+      const customMemories = memories
+        .filter((m) => {
+          const isCustom = m.promptId === 'custom' || (m as any).isCustom;
+          const matchesGroup = (m as any).groupId === part.id;
+          return isCustom && matchesGroup;
+        })
+        .sort((a, b) => {
+          const aOrder = toSortMillis((a as any).sortOrder ?? a.createdAt);
+          const bOrder = toSortMillis((b as any).sortOrder ?? b.createdAt);
+          if (aOrder !== bOrder) return aOrder - bOrder;
+          return String(a.id).localeCompare(String(b.id));
+        });
 
       const customPrompts: CorrelatedPrompt[] = customMemories.map((cm) => {
         const promptRequests = requests.filter(
