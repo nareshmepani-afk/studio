@@ -292,7 +292,22 @@ export function useMemoryPersistence({
         autoSaveTimerRef.current = setTimeout(() => {
           autoSaveRef.current.flush();
         }, remainingMs);
-        return { success: true, reason: 'throttled', description: s.description, prose: s.prose, latestState: s };
+        return {
+          success: true,
+          reason: 'throttled',
+          title: s.title,
+          location: s.location,
+          country: s.country,
+          year: s.year,
+          dateComponents: {
+            day: s.day === 'none' ? '' : s.day,
+            month: s.month === 'none' ? '' : s.month,
+            year: s.year === 'none' ? '' : s.year,
+          },
+          description: s.description,
+          prose: s.prose,
+          latestState: s,
+        };
       }
 
       console.log("[useMemoryPersistence] Manual Flush Triggered (Async Handshake)");
@@ -395,7 +410,22 @@ export function useMemoryPersistence({
 
         const result = await updateRef.current(delta);
         console.log("[useMemoryPersistence] Firestore update success:", result);
-        return { success: true, result, description: s.description, prose: s.prose, latestState: s };
+        return {
+          success: true,
+          result,
+          title: s.title,
+          location: s.location,
+          country: s.country,
+          year: s.year,
+          dateComponents: {
+            day: s.day === 'none' ? '' : s.day,
+            month: s.month === 'none' ? '' : s.month,
+            year: s.year === 'none' ? '' : s.year,
+          },
+          description: s.description,
+          prose: s.prose,
+          latestState: s,
+        };
       } catch (err) {
         console.error("[useMemoryPersistence] Flush failed:", err);
         return { success: false, error: err };
@@ -405,7 +435,22 @@ export function useMemoryPersistence({
       }
     }
 
-    return { success: true, changed: false, description: s.description, prose: s.prose, latestState: s };
+    return {
+      success: true,
+      changed: false,
+      title: s.title,
+      location: s.location,
+      country: s.country,
+      year: s.year,
+      dateComponents: {
+        day: s.day === 'none' ? '' : s.day,
+        month: s.month === 'none' ? '' : s.month,
+        year: s.year === 'none' ? '' : s.year,
+      },
+      description: s.description,
+      prose: s.prose,
+      latestState: s,
+    };
   }, [
     title, description, location, country, tags, day, month, year,
     sensoryValues, scriptBlocks, chapterTitle, usePoster, 

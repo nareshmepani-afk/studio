@@ -19,7 +19,7 @@ import { StudioLobby } from './StudioLobby';
 import { InstrumentSelection } from './InstrumentSelection';
 import { ProductionRail, PRODUCTION_ACTS } from './ProductionRail';
 import { resolveMemoryMilestones, isActMilestoneCompleted } from '@/lib/curriculum/milestoneTruth';
-import { validateAct1RequiredFields, isAct1Complete, scrollToFirstMissingCatalyst } from '@/lib/curriculum/actValidation';
+import { validateAct1RequiredFields, resolveAct1ValidationFields, isAct1Complete, scrollToFirstMissingCatalyst } from '@/lib/curriculum/actValidation';
 import { cn } from '@/lib/utils';
 import { ResizableDivider } from './ResizableDivider';
 import { ProductionControlBar } from './ProductionControlBar';
@@ -936,21 +936,14 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
             return;
         }
 
-        // Validation Shield: If transitioning from Act I (stage 0), rigorously validate all required catalysts
+        // Validation Shield: If transitioning from Act I (stage 0), rigorously validate all required memory details
         if (isAct1) {
-            const stateToValidate = {
-                title: flushedState?.title || memoryData?.title,
-                location: flushedState?.location || flushedState?.narratorLocationAtEvent || memoryData?.location || memoryData?.narratorLocationAtEvent,
-                country: flushedState?.country || memoryData?.country,
-                year: flushedState?.dateComponents?.year || flushedState?.year || memoryData?.dateComponents?.year || memoryData?.year,
-                prose: flushedState?.prose || memoryData?.prose,
-                description: flushedState?.description || memoryData?.description
-            };
+            const stateToValidate = resolveAct1ValidationFields(flushedState, memoryData);
             const act1Check = validateAct1RequiredFields(stateToValidate);
             if (!act1Check.isValid) {
                 console.warn("[ProductionDeck] Act I progression blocked: Missing required fields:", act1Check.missing);
-                toast.error("CATALYSTS REQUIRED", {
-                    description: `Please complete required stage items: ${act1Check.missing.join(", ")}`,
+                toast.error("MEMORY DETAILS REQUIRED", {
+                    description: `Please complete required memory details: ${act1Check.missing.join(", ")}`,
                     action: {
                         label: "Take Me There ↗",
                         onClick: () => scrollToFirstMissingCatalyst(act1Check.missing)
@@ -1303,21 +1296,18 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
         }
 
         // VALIDATION SHIELD: Sequential Act Progression — each Act must be completed before jumping to the next Act!
-        const milestones = resolveMemoryMilestones({ ...memoryData, ...(flushedState || {}) });
+        const milestones = resolveMemoryMilestones({
+            ...memoryData,
+            ...(flushedState?.latestState || {}),
+            ...(flushedState || {})
+        });
         if (newStage > 0) {
-            const stateToValidate = {
-                title: flushedState?.title || memoryData?.title,
-                location: flushedState?.location || flushedState?.narratorLocationAtEvent || memoryData?.location || memoryData?.narratorLocationAtEvent,
-                country: flushedState?.country || memoryData?.country,
-                year: flushedState?.dateComponents?.year || flushedState?.year || memoryData?.dateComponents?.year || memoryData?.year,
-                prose: flushedState?.prose || memoryData?.prose,
-                description: flushedState?.description || memoryData?.description
-            };
+            const stateToValidate = resolveAct1ValidationFields(flushedState, memoryData);
             const act1Check = validateAct1RequiredFields(stateToValidate);
             if (!act1Check.isValid && !milestones.hasWeave && !milestones.hasRecordedMedia) {
                 console.warn("[ProductionDeck] Stage jump blocked: Missing required Act I fields:", act1Check.missing);
-                toast.error("CATALYSTS REQUIRED", {
-                    description: `Please complete required stage items: ${act1Check.missing.join(", ")}`,
+                toast.error("MEMORY DETAILS REQUIRED", {
+                    description: `Please complete required memory details: ${act1Check.missing.join(", ")}`,
                     action: {
                         label: "Take Me There ↗",
                         onClick: () => scrollToFirstMissingCatalyst(act1Check.missing)

@@ -760,7 +760,7 @@ export default function SoloStage({
   const handlePrompterDragStart = useCallback((e: React.PointerEvent) => {
     if (isTheaterExpanded) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest('button, input, a, select, textarea, [role="slider"], [data-testid^="prompter-resize-"]')) {
+    if (target?.closest('button, input, a, select, textarea, [role="slider"], [data-testid^="prompter-resize-"], [data-teleprompter-scroll-viewport="true"]')) {
       return;
     }
     const startX = e.clientX;
@@ -1298,6 +1298,7 @@ export default function SoloStage({
       setIsInterviewMode(true);
     }
     setPrompterLayout('center');
+    setPrompterDragOffset({ x: 0, y: 0 });
     startCapture();
   }, [isCameraActive, modalityMode, isInterviewMode, startCapture]);
 

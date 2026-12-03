@@ -78,6 +78,52 @@ export function validateAct1RequiredFields(fields: Act1Fields): ActValidationRes
 }
 
 /**
+ * Resolves the authoritative Act I fields from a `formRef.current.flush()` result
+ * (`latestState` + top-level return properties) merged over `memoryData`, preventing
+ * false-negative "MEMORY DETAILS REQUIRED" blocks when `memoryData` in the parent's
+ * React render closure has not yet re-rendered after an async flush.
+ */
+export function resolveAct1ValidationFields(
+  flushedState?: Record<string, any> | null,
+  memoryData?: Record<string, any> | null
+): Act1Fields {
+  const latest = flushedState?.latestState;
+  const pickYear = (...candidates: unknown[]) => {
+    for (const c of candidates) {
+      if (c === undefined || c === null) continue;
+      const str = String(c).trim();
+      if (str && str !== 'none' && str !== '0') {
+        return c as string | number;
+      }
+    }
+    return undefined;
+  };
+
+  return {
+    title: latest?.title || flushedState?.title || memoryData?.title || '',
+    location:
+      latest?.location ||
+      latest?.narratorLocationAtEvent ||
+      flushedState?.location ||
+      flushedState?.narratorLocationAtEvent ||
+      memoryData?.location ||
+      memoryData?.narratorLocationAtEvent ||
+      '',
+    country: latest?.country || flushedState?.country || memoryData?.country || '',
+    year: pickYear(
+      latest?.year,
+      latest?.dateComponents?.year,
+      flushedState?.dateComponents?.year,
+      flushedState?.year,
+      memoryData?.dateComponents?.year,
+      memoryData?.year
+    ),
+    prose: flushedState?.prose || latest?.prose || memoryData?.prose || '',
+    description: flushedState?.description || latest?.description || memoryData?.description || '',
+  };
+}
+
+/**
  * Convenience boolean checker for Act I completeness.
  */
 export function isAct1Complete(fields: Act1Fields): boolean {

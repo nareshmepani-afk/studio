@@ -1008,7 +1008,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
 
   // Smooth variable-speed auto-scroll using requestAnimationFrame with dt-normalised sub-pixel accumulator
   useEffect(() => {
-    if (!isScrolling || modalityMode === 'interview' || isMini) return;
+    if (!isScrolling || isMini) return;
     
     let animationId: number;
     let lastFrameTs: number | null = null;
@@ -1439,21 +1439,19 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
               className="h-9 flex items-center justify-between gap-3 border-b border-white/10 px-3 mb-2 rounded-xl bg-slate-950/75 backdrop-blur-md transition-all"
             >
               <div className="flex items-center gap-2.5">
-                {modalityMode !== 'interview' && (
-                  <button
-                    data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
-                    onClick={toggleScrolling}
-                    className={cn(
-                      "px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
-                      isScrolling
-                        ? "bg-emerald-500 text-slate-900 shadow-[0_0_12px_rgba(16,185,129,0.4)]"
-                        : "bg-white/10 border border-white/15 text-white hover:bg-white/15"
-                    )}
-                  >
-                    {isScrolling ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                    <span>{isScrolling ? 'Scrolling' : 'Scroll'}</span>
-                  </button>
-                )}
+                <button
+                  data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
+                  onClick={toggleScrolling}
+                  className={cn(
+                    "px-3 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
+                    isScrolling
+                      ? "bg-emerald-500 text-slate-900 shadow-[0_0_12px_rgba(16,185,129,0.4)]"
+                      : "bg-white/10 border border-white/15 text-white hover:bg-white/15"
+                  )}
+                >
+                  {isScrolling ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  <span>{isScrolling ? 'Scrolling' : 'Scroll'}</span>
+                </button>
                 <PaceVisualiserGauge wpm={currentWpm} isScrolling={isScrolling} className="py-0.5 px-2.5 text-[9px]" />
                 <span className="text-[10px] font-mono font-bold text-emerald-400 tabular-nums">
                   {scrollSpeed.toFixed(1)}x
@@ -1482,28 +1480,26 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
                   </button>
                 )}
 
-                {modalityMode !== 'interview' && (
-                  <button 
-                    data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
-                    onClick={toggleScrolling}
-                    title={
-                      isStageRecording || isRecording
-                        ? "Pause or resume teleprompter while camera records"
-                        : "Practice rehearsal only — camera does not record until Start Performance is clicked"
-                    }
-                    className={cn(
-                      "px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer",
-                      isScrolling ? "bg-emerald-500 text-slate-900 shadow-[0_0_15px_rgba(16,185,129,0.4)]" : "bg-white/5 border border-white/15 text-white hover:bg-white/10"
-                    )}
-                  >
-                    {isScrolling ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    {isScrolling ? 'Scrolling' : 'Scroll'}
-                  </button>
-                )}
+                <button 
+                  data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
+                  onClick={toggleScrolling}
+                  title={
+                    isStageRecording || isRecording
+                      ? "Pause or resume teleprompter while camera records"
+                      : "Practice rehearsal only — camera does not record until Start Performance is clicked"
+                  }
+                  className={cn(
+                    "px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer",
+                    isScrolling ? "bg-emerald-500 text-slate-900 shadow-[0_0_15px_rgba(16,185,129,0.4)]" : "bg-white/5 border border-white/15 text-white hover:bg-white/10"
+                  )}
+                >
+                  {isScrolling ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  {isScrolling ? 'Scrolling' : 'Scroll'}
+                </button>
 
                 {modalityMode === 'interview' && (
                   <button 
-                    data-hotspot-id="HS_PROMPTER_SCROLL_BTN"
+                    data-hotspot-id="HS_PROMPTER_NEXT_CUE_BTN"
                     onClick={() => window.dispatchEvent(new Event('studio-next-cue'))}
                     className="px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider bg-sky-500 hover:bg-sky-600 text-slate-900 shadow-[0_0_15px_rgba(56,189,248,0.4)] transition-all flex items-center gap-2 cursor-pointer"
                   >
@@ -1841,7 +1837,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
           </div>
         )}
 
-        {!isScrolling && modalityMode !== 'interview' && !isMini && !countdown && (
+        {!isScrolling && !isMini && !countdown && (
           <button
             type="button"
             onClick={toggleScrolling}
@@ -1854,11 +1850,17 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
         {/* Left Column: Script Viewport */}
         <div 
           ref={containerRef}
+          data-teleprompter-scroll-viewport="true"
+          onPointerDown={(e) => {
+            recordUserInteraction();
+            e.stopPropagation();
+          }}
+          onWheel={recordUserInteraction}
           onScroll={handleScrollTelemetry}
           onMouseOver={handleScriptCueInspect}
           onMouseLeave={handleScriptPointerLeave}
           onClick={handleScriptCueInspect}
-          style={{ fontSize: isMini ? '16px' : `${fontSize}px` }}
+          style={{ fontSize: isMini ? '16px' : `${fontSize}px`, touchAction: 'pan-y' }}
           className={cn(
             "flex-grow overflow-y-auto pr-2 custom-scrollbar leading-relaxed italic font-serif select-none relative transition-all duration-700",
             isTableReadActive ? "text-left px-6 max-w-5xl mx-auto py-16" : "",

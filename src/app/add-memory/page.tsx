@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import ProductionDeck from '@/components/studio/ProductionDeck';
 import { db } from '@/lib/firebase';
@@ -8,147 +8,260 @@ import { doc, getDoc, updateDoc, collection, addDoc } from 'firebase/firestore';
 import { useAuth } from '@/hooks/useAuth';
 import { mockPrompts } from '@/lib/mockData';
 import { storyScripts } from '@/lib/storyScripts';
+import { AuthenticatedPageWrapper } from '@/components/layout/AuthenticatedPageWrapper';
+import { StudioProvider } from '@/hooks/studio/useStudioState';
+
+/**
+ * Deeply strips `undefined` fields before writing to Firebase Client SDK
+ * (`addDoc` / `updateDoc` reject `undefined` values with FirebaseError).
+ */
+export function sanitizeFirestoreMemoryPayload<T extends Record<string, any>>(payload: T): Record<string, any> {
+  return JSON.parse(JSON.stringify(payload));
+}
+
+export function buildInitialAddMemoryDraft(params: {
+  promptId?: string | null;
+  isCustom?: boolean;
+  groupId?: string | null;
+}): Record<string, any> {
+  const cleanPromptId = params.promptId?.trim() || null;
+  const cleanGroupId = params.groupId?.trim() || undefined;
+
+  if (cleanPromptId && cleanPromptId !== 'custom') {
+    const template = mockPrompts.find((p) => p.id === cleanPromptId);
+    const script = storyScripts[cleanPromptId] || '';
+    const formattedProse = script ? `<p>${script.split('\n').join('</p><p>')}</p>` : '';
+
+    return {
+      promptId: cleanPromptId,
+      ...(cleanGroupId ? { groupId: cleanGroupId } : {}),
+      title: template?.text?.en || (template as any)?.title || '',
+      description: template?.description || '',
+      status: 'draft',
+      editingAuthority: 'desktop_locked',
+      prose: formattedProse,
+      sensoryConfig: template?.sensoryPrompts || [],
+    };
+  }
+
+  return {
+    promptId: params.isCustom || cleanPromptId === 'custom' ? 'custom' : 'custom',
+    ...(params.isCustom || cleanPromptId === 'custom' ? { isCustom: true } : {}),
+    ...(cleanGroupId ? { groupId: cleanGroupId } : {}),
+    title: '',
+    description: '',
+    location: '',
+    country: '',
+    dateComponents: { day: 'none', month: 'none', year: 'none' },
+    prose: '',
+    sensoryConfig: [],
+    status: 'draft',
+    editingAuthority: 'desktop_locked',
+  };
+}
 
 function ProductionDeckConnector() {
   const searchParams = useSearchParams();
   const editMemoryId = searchParams.get('editMemoryId');
+  const promptIdParam = searchParams.get('promptId');
+  const isCustomParam = searchParams.get('custom') === 'true';
+  const groupIdParam = searchParams.get('groupId');
   const { user, loading: authLoading } = useAuth();
-  
+
   const [memoryData, setMemoryData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
-  const [activeMemoryId, setActiveMemoryId] = useState<string | null>(editMemoryId);
+  const [, setActiveMemoryId] = useState<string | null>(editMemoryId);
   const [layoutMode, setLayoutMode] = useState<'takeover' | 'drawer'>('takeover');
 
+  // Synchronous refs prevent stale-closure field drops and duplicate orphan docs during rapid autosaves
+  const memoryDataRef = useRef<any>(null);
+  const activeMemoryIdRef = useRef<string | null>(editMemoryId);
+  const creatingDocPromiseRef = useRef<Promise<string> | null>(null);
+
+  const commitLocalMemoryData = useCallback((next: any) => {
+    memoryDataRef.current = next;
+    setMemoryData(next);
+  }, []);
+
   const onToggleLayout = () => {
-    setLayoutMode(prev => prev === 'takeover' ? 'drawer' : 'takeover');
+    setLayoutMode((prev) => (prev === 'takeover' ? 'drawer' : 'takeover'));
   };
 
   useEffect(() => {
-    // Wait for auth to resolve
     if (authLoading) return;
-    
+
     if (!user?.uid) {
       setLoading(false);
       return;
     }
-    
-    if (editMemoryId) {
+
+    const currentEditId = editMemoryId || activeMemoryIdRef.current;
+
+    if (currentEditId) {
+      // If we already created and populated this exact doc in the current session, don't clobber local edits
+      if (memoryDataRef.current?.id === currentEditId) {
+        setLoading(false);
+        return;
+      }
+
       const fetchMemory = async () => {
         try {
-          const docRef = doc(db, 'users', user.uid, 'memories', editMemoryId);
+          const docRef = doc(db, 'users', user.uid, 'memories', currentEditId);
           const docSnap = await getDoc(docRef);
           if (docSnap.exists()) {
             const retrieved = docSnap.data();
-            
-            // Rehydrate legacy db skeletons with explicit library fallback
+
             const pid = retrieved.promptId;
-            const template = pid ? mockPrompts.find(p => p.id === pid) : null;
+            const template = pid ? mockPrompts.find((p) => p.id === pid) : null;
             const script = pid ? storyScripts[pid] : '';
-            const formattedProse = script ? `<p>${script.split('\\n').join('</p><p>')}</p>` : '';
+            const formattedProse = script ? `<p>${script.split('\n').join('</p><p>')}</p>` : '';
 
             let loadedProse = retrieved.prose || retrieved.content || '';
-            // If the database has an empty TipTap state, override it with the live story script library
             if (!loadedProse || loadedProse === '<p></p>' || loadedProse === '<p><br></p>' || loadedProse.trim() === '') {
-                loadedProse = formattedProse;
+              loadedProse = formattedProse;
             }
 
-            setMemoryData({ 
-                id: docSnap.id, 
-                ...retrieved,
-                title: retrieved.title || template?.text?.en || template?.title || '',
-                description: retrieved.description || template?.description || '',
-                status: retrieved.status || 'draft',
-                prose: loadedProse,
-                sensoryConfig: retrieved.sensoryConfig || template?.sensoryPrompts || []
-            });
+            const hydrated = {
+              id: docSnap.id,
+              ...retrieved,
+              ...(groupIdParam && !retrieved.groupId ? { groupId: groupIdParam } : {}),
+              title: retrieved.title || template?.text?.en || (template as any)?.title || '',
+              description: retrieved.description || template?.description || '',
+              status: retrieved.status || 'draft',
+              editingAuthority: retrieved.editingAuthority || 'desktop_locked',
+              prose: loadedProse,
+              sensoryConfig: retrieved.sensoryConfig || template?.sensoryPrompts || [],
+            };
+
+            activeMemoryIdRef.current = docSnap.id;
             setActiveMemoryId(docSnap.id);
+            commitLocalMemoryData(hydrated);
           } else {
-            console.error("Memory not found!");
+            console.error('Memory not found!');
           }
         } catch (error) {
-          console.error("Error fetching memory:", error);
+          console.error('Error fetching memory:', error);
         } finally {
           setLoading(false);
         }
       };
-      
+
       fetchMemory();
     } else {
-      // If no ID is passed, build a brand new prompt overlay
-      const promptId = searchParams.get('promptId');
-      
-      if (promptId) {
-        const template = mockPrompts.find(p => p.id === promptId);
-        const script = storyScripts[promptId] || '';
-        const formattedProse = script ? `<p>${script.split('\\n').join('</p><p>')}</p>` : '';
-        
-        setMemoryData({
-          title: template?.text?.en || template?.title || '',
-          description: template?.description || '',
-          status: 'draft',
-          prose: formattedProse,
-          sensoryConfig: template?.sensoryPrompts || [],
-        });
-      } else {
-        setMemoryData({ sensoryConfig: [], status: 'draft' });
-      }
+      const initialDraft = buildInitialAddMemoryDraft({
+        promptId: promptIdParam,
+        isCustom: isCustomParam,
+        groupId: groupIdParam,
+      });
+      commitLocalMemoryData(initialDraft);
       setLoading(false);
     }
-  }, [authLoading, user?.uid, editMemoryId]);
+  }, [authLoading, user?.uid, editMemoryId, promptIdParam, isCustomParam, groupIdParam, commitLocalMemoryData]);
 
-  const handleUpdate = async (updatedData: any) => {
-    // Merge with existing memoryData so partial autosaves never drop title or memoryCoordinates
-    const mergedData = { ...(memoryData || {}), ...updatedData };
-    // Optimistic UI update so TipTap/Sensory Bridge feels fast
-    setMemoryData(mergedData);
-    
-    if (!user?.uid) return;
+  const handleUpdate = useCallback(
+    async (updatedDataOrFn: any) => {
+      const prevData = memoryDataRef.current || {};
+      const incomingDelta =
+        typeof updatedDataOrFn === 'function' ? updatedDataOrFn(prevData) : updatedDataOrFn || {};
 
-    try {
-      const { id, ...dataToSave } = mergedData;
-      
-      if (activeMemoryId) {
-         // Record exists natively, run sequential updates
-         const docRef = doc(db, 'users', user.uid, 'memories', activeMemoryId);
-         await updateDoc(docRef, dataToSave);
-      } else {
-         // This is a brand new memory created via ?promptId or ?custom=true
-         // We must create the document on the first keystroke debounce!
-         const memoriesRef = collection(db, 'users', user.uid, 'memories');
-         const promptId = searchParams.get('promptId') || (searchParams.get('custom') === 'true' ? 'custom' : 'unknown');
-         
-         const newDoc = await addDoc(memoriesRef, {
-            ...dataToSave,
-            promptId,
-            createdAt: new Date().toISOString() // Ensure timestamp matches schema requirements
-         });
-         
-         setActiveMemoryId(newDoc.id); // Bind future keystrokes to this new document
-         // CRITICAL: Inject the newly minted database ID directly back into the live frontend UI object!
-         setMemoryData((prev: any) => ({ ...prev, id: newDoc.id }));
-         console.log("New Memory Created Instantly in Firestore:", newDoc.id);
+      const resolvedPromptId =
+        incomingDelta.promptId ||
+        prevData.promptId ||
+        promptIdParam ||
+        (isCustomParam ? 'custom' : 'custom');
+      const resolvedGroupId = incomingDelta.groupId || prevData.groupId || groupIdParam || undefined;
+      const resolvedIsCustom =
+        incomingDelta.isCustom ?? prevData.isCustom ?? (isCustomParam || resolvedPromptId === 'custom');
+
+      const mergedData = {
+        ...prevData,
+        ...incomingDelta,
+        ...(activeMemoryIdRef.current ? { id: activeMemoryIdRef.current } : {}),
+        promptId: resolvedPromptId,
+        ...(resolvedIsCustom ? { isCustom: true } : {}),
+        ...(resolvedGroupId ? { groupId: resolvedGroupId } : {}),
+        editingAuthority: incomingDelta.editingAuthority || prevData.editingAuthority || 'desktop_locked',
+      };
+
+      commitLocalMemoryData(mergedData);
+
+      if (!user?.uid) return;
+
+      try {
+        // Wait if an initial document creation is already in flight so concurrent mount/autosave calls reuse one doc
+        if (!activeMemoryIdRef.current && creatingDocPromiseRef.current) {
+          await creatingDocPromiseRef.current;
+        }
+
+        const existingId = activeMemoryIdRef.current;
+        const latestSnapshot = memoryDataRef.current || mergedData;
+        const { id: _omitId, ...rawPayload } = latestSnapshot;
+        const cleanData = sanitizeFirestoreMemoryPayload(rawPayload);
+
+        if (existingId) {
+          if (Object.keys(cleanData).length > 0) {
+            const docRef = doc(db, 'users', user.uid, 'memories', existingId);
+            await updateDoc(docRef, cleanData);
+          }
+          return;
+        }
+
+        const memoriesRef = collection(db, 'users', user.uid, 'memories');
+        const createPromise = addDoc(memoriesRef, {
+          ...cleanData,
+          promptId: resolvedPromptId,
+          createdAt: new Date().toISOString(),
+        }).then((newDoc) => {
+          activeMemoryIdRef.current = newDoc.id;
+          setActiveMemoryId(newDoc.id);
+          commitLocalMemoryData({
+            ...(memoryDataRef.current || mergedData),
+            id: newDoc.id,
+          });
+
+          if (typeof window !== 'undefined') {
+            try {
+              const url = new URL(window.location.href);
+              url.searchParams.set('editMemoryId', newDoc.id);
+              window.history.replaceState(null, '', `${url.pathname}?${url.searchParams.toString()}`);
+            } catch {}
+          }
+
+          return newDoc.id;
+        });
+
+        creatingDocPromiseRef.current = createPromise;
+        try {
+          await createPromise;
+        } finally {
+          creatingDocPromiseRef.current = null;
+        }
+      } catch (error) {
+        console.error('Error auto-saving memory:', error);
       }
-    } catch (error) {
-      console.error("Error auto-saving memory: ", error);
-    }
-  };
+    },
+    [user?.uid, promptIdParam, isCustomParam, groupIdParam, commitLocalMemoryData]
+  );
 
-  if (authLoading || loading) return <div className="p-8 text-white font-mono opacity-60 animate-pulse">Initializing Cinematic Personas...</div>;
-  if (!user) return <div className="p-8 text-rose-400 font-mono">Authentication required to view this memory.</div>;
-  if (!memoryData) return <div className="p-8 text-amber-400 font-mono">Memory could not be loaded.</div>;
+  if (authLoading || loading) {
+    return <div className="p-8 text-white font-mono opacity-60 animate-pulse">Initialising Cinematic Personas...</div>;
+  }
+  if (!user) {
+    return <div className="p-8 text-rose-400 font-mono">Authentication required to view this memory.</div>;
+  }
+  if (!memoryData) {
+    return <div className="p-8 text-amber-400 font-mono">Memory could not be loaded.</div>;
+  }
 
   return (
-    <ProductionDeck 
-      memoryData={memoryData} 
-      onUpdate={handleUpdate} 
+    <ProductionDeck
+      memoryData={memoryData}
+      onUpdate={handleUpdate}
       layoutMode={layoutMode}
       onToggleLayout={onToggleLayout}
     />
   );
 }
-
-import { AuthenticatedPageWrapper } from '@/components/layout/AuthenticatedPageWrapper';
-import { StudioProvider } from '@/hooks/studio/useStudioState';
 
 export default function AddMemoryPage() {
   return (

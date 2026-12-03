@@ -51,6 +51,7 @@ export function resolveEffectiveStudioSessionId(
     try {
       const params = new URLSearchParams(window.location.search);
       const queryCandidate =
+        params.get('editMemoryId') ||
         params.get('memoryId') ||
         params.get('id') ||
         params.get('promptId') ||
