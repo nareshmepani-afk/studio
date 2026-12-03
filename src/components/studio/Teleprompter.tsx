@@ -13,11 +13,15 @@ import {
   renderPrompterCadenceHtml,
   getBrakeDuration,
 } from '@/utils/scriptFormatter';
-import { SpokenSlatePrompterCue } from '@/components/cinema/CinemaTitleOverlays';
+import {
+  SpokenSlatePrompterCue,
+  type RawCinemaSlateInput,
+} from '@/components/cinema/CinemaTitleOverlays';
 import {
   useMemorySlateMetadata,
   readPrompterSlateFromStorage,
   writePrompterSlateToStorage,
+  resolveEffectiveStudioSessionId,
 } from '@/hooks/studio/useMemorySlateMetadata';
 import {
   Tooltip,
@@ -50,6 +54,8 @@ interface TeleprompterProps {
   onEditScript?: () => void;
   onStartPerformance?: () => void;
   isStageRecording?: boolean;
+  memoryId?: string | null;
+  initialSlateMeta?: RawCinemaSlateInput | null;
 }
 
 export const highlightSensoryAnchors = (text: string): string => {
@@ -165,9 +171,11 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   onEditScript,
   onStartPerformance,
   isStageRecording = false,
+  memoryId = null,
+  initialSlateMeta = null,
 }) => {
   const { 
-    sessionId,
+    sessionId: rawSessionId,
     selectedTake, 
     isScrolling,
     isRecording,
@@ -195,6 +203,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
       setRehearsalSpeed
     }
   } = useStudioState();
+  const sessionId = resolveEffectiveStudioSessionId(rawSessionId, memoryId) || rawSessionId;
 
   const takeStatus = isRecording 
     ? 'recording' 
@@ -232,7 +241,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   const isChromeTucked = Boolean(
     isRolling && !isHeaderHovered && !isMini && !isTableReadActive
   );
-  const slateMetadata = useMemorySlateMetadata(sessionId, narratorAgeAtTime);
+  const slateMetadata = useMemorySlateMetadata(sessionId, narratorAgeAtTime, initialSlateMeta);
   const [showSpokenSlate, setShowSpokenSlate] = useState<boolean>(() => {
     const cached = readPrompterSlateFromStorage(sessionId);
     return cached ? cached.showSpokenSlate : true;
@@ -563,7 +572,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
 
   const initiateWebRTCStreamOffer = useCallback(async () => {
-    if (!stream || stream.getVideoTracks().length === 0) return;
+    if (!stream || typeof stream.getVideoTracks !== 'function' || stream.getVideoTracks().length === 0) return;
     if (typeof window === 'undefined' || !('RTCPeerConnection' in window)) return;
 
     try {
@@ -610,7 +619,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   }, [stream, sessionId]);
 
   useEffect(() => {
-    if (sessionId && stream && stream.getVideoTracks().length > 0) {
+    if (sessionId && stream && typeof stream.getVideoTracks === 'function' && stream.getVideoTracks().length > 0) {
       initiateWebRTCStreamOffer();
     }
   }, [sessionId, stream, initiateWebRTCStreamOffer]);
@@ -731,7 +740,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
           takeStatus,
           showSpokenSlate: showSpokenSlateRef.current,
           slateMetadata: slateMetadataRef.current,
-          isCameraActive: !!stream && stream.getVideoTracks().some(t => t.readyState === 'live'),
+          isCameraActive: !!stream && typeof stream.getVideoTracks === 'function' && stream.getVideoTracks().some(t => t.readyState === 'live'),
           sender: 'main'
         });
 
@@ -813,11 +822,12 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
   const handlePopout = () => {
     if (!sessionId) return;
     const width = 800;
-    const height = 360;
+    const height = 380;
     const left = (window.screen.width - width) / 2;
     const top = 0; // Align with the absolute top of the screen
+    const encodedSession = encodeURIComponent(sessionId);
     window.open(
-      `/studio/teleprompter-popout?sessionId=${sessionId}`,
+      `/studio/teleprompter-popout?sessionId=${encodedSession}`,
       `TeleprompterPopout_${sessionId}`,
       `width=${width},height=${height},top=${top},left=${left},menubar=no,toolbar=no,location=no,status=no,resizable=yes`
     );
@@ -1457,7 +1467,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
               </button>
             </div>
           ) : (
-            <div className="flex flex-wrap min-w-0 items-center justify-between gap-3 border-b border-white/5 pb-3.5 mb-3 shrink-0">
+            <div className="flex flex-wrap min-w-0 items-center justify-between gap-2.5 border-b border-white/5 pb-2 mb-2 shrink-0">
               <div className="flex flex-wrap items-center gap-2">
                 {!isArmed && !isStageRecording && !isRecording && (
                   <button 
@@ -1745,43 +1755,30 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
         </div>
       )}
 
-      {/* MW-441: Top-Centre Eye-Line Selfie Dock + Lens Bullseye (x = 50% beneath physical webcam) */}
+      {/* MW-441 / MW-457: Compact Single-Row Top-Centre Eye-Line Selfie Dock + Lens Bullseye (x = 50% beneath physical webcam) */}
       {!isMini && (
         <div
           data-testid="top-centre-lens-dock"
-          className="w-full flex flex-col items-center justify-center gap-1.5 mb-2.5 shrink-0 select-none"
+          className="w-full flex flex-row flex-wrap items-center justify-center gap-2 mb-2 shrink-0 select-none"
         >
-          <div className="flex items-center justify-center gap-2">
-            <div
-              data-testid="top-centre-lens-bullseye"
-              data-brake-pulse={isBrakePulsing ? 'true' : 'false'}
-              className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[9px] font-mono font-black uppercase tracking-[0.18em] transition-all duration-300",
-                isBrakePulsing
-                  ? "bg-sky-500/25 border-sky-400 text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.5)] scale-105"
-                  : "bg-emerald-950/50 border-emerald-500/30 text-emerald-300/90"
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "w-2 h-2 rounded-full",
-                  isBrakePulsing ? "bg-sky-300 animate-ping" : "bg-emerald-400 animate-pulse"
-                )}
-              />
-              <span aria-hidden="true">◉ EYES TO CAMERA ↑</span>
-            </div>
-
-            {stream && (
-              <button
-                type="button"
-                data-testid="toggle-selfie-dock-btn"
-                onClick={() => setShowSelfie((prev) => !prev)}
-                className="px-2 py-0.5 rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-[8px] font-mono font-bold uppercase tracking-wider text-zinc-300 hover:text-white transition-colors cursor-pointer"
-              >
-                {showSelfie ? 'Hide Selfie' : 'Show Selfie'}
-              </button>
+          <div
+            data-testid="top-centre-lens-bullseye"
+            data-brake-pulse={isBrakePulsing ? 'true' : 'false'}
+            className={cn(
+              "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[9px] font-mono font-black uppercase tracking-[0.18em] transition-all duration-300",
+              isBrakePulsing
+                ? "bg-sky-500/25 border-sky-400 text-sky-200 shadow-[0_0_20px_rgba(56,189,248,0.5)] scale-105"
+                : "bg-emerald-950/50 border-emerald-500/30 text-emerald-300/90"
             )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "w-2 h-2 rounded-full",
+                isBrakePulsing ? "bg-sky-300 animate-ping" : "bg-emerald-400 animate-pulse"
+              )}
+            />
+            <span aria-hidden="true">◉ EYES TO CAMERA ↑</span>
           </div>
 
           {stream && showSelfie && (
@@ -1789,7 +1786,7 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
               data-testid="top-centre-selfie-preview"
               data-rolling-dimmed={isRolling ? 'true' : 'false'}
               className={cn(
-                "relative w-24 h-[60px] rounded-2xl overflow-hidden border border-emerald-400/30 shadow-[0_6px_20px_rgba(0,0,0,0.55)] bg-zinc-950 transition-opacity duration-300",
+                "relative w-[68px] h-[38px] rounded-xl overflow-hidden border border-emerald-400/30 shadow-[0_4px_14px_rgba(0,0,0,0.55)] bg-zinc-950 transition-opacity duration-300 shrink-0",
                 isRolling ? "opacity-45 hover:opacity-100" : "opacity-100"
               )}
             >
@@ -1808,11 +1805,22 @@ export const Teleprompter: React.FC<TeleprompterProps> = ({
                   }
                 }}
               />
-              <div className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-black/65 border border-white/10 text-[7px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+              <div className="absolute bottom-0.5 left-1 px-1 py-0 rounded bg-black/65 border border-white/10 text-[6px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-0.5">
                 <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
                 <span aria-hidden="true">Selfie</span>
               </div>
             </div>
+          )}
+
+          {stream && (
+            <button
+              type="button"
+              data-testid="toggle-selfie-dock-btn"
+              onClick={() => setShowSelfie((prev) => !prev)}
+              className="px-2 py-0.5 rounded-full border border-white/15 bg-white/5 hover:bg-white/10 text-[8px] font-mono font-bold uppercase tracking-wider text-zinc-300 hover:text-white transition-colors cursor-pointer"
+            >
+              {showSelfie ? 'Hide Selfie' : 'Show Selfie'}
+            </button>
           )}
         </div>
       )}

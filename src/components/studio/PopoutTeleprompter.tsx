@@ -25,6 +25,7 @@ import {
   useMemorySlateMetadata,
   readPrompterSlateFromStorage,
   writePrompterSlateToStorage,
+  resolveEffectiveStudioSessionId,
 } from '@/hooks/studio/useMemorySlateMetadata';
 
 const highlightSensoryAnchors = (text: string): string => {
@@ -33,7 +34,7 @@ const highlightSensoryAnchors = (text: string): string => {
 
 export const PopoutTeleprompter: React.FC = () => {
   const {
-    sessionId,
+    sessionId: rawSessionId,
     selectedTake,
     fontSize,
     isMirrored,
@@ -59,6 +60,7 @@ export const PopoutTeleprompter: React.FC = () => {
       setRehearsalSpeed
     }
   } = useStudioState();
+  const sessionId = resolveEffectiveStudioSessionId(rawSessionId) || rawSessionId;
   const { logEvent, traceInteraction } = useJourneyLogger(null, sessionId);
 
   const containerRef = useRef<HTMLDivElement>(null);

@@ -19,13 +19,64 @@ export interface PersistedPrompterSlatePayload {
   slateMetadata: RawCinemaSlateInput;
 }
 
+const RESERVED_STUDIO_SEGMENTS = new Set([
+  'default',
+  'production',
+  'fireside',
+  'teleprompter-popout',
+  'remote-camera',
+  'new',
+]);
+
+/**
+ * Resolves the authoritative memory/session identifier across `/studio/production/[id]`,
+ * `?sessionId=...`, and standalone pop-out windows so `sessionId === 'default'` never
+ * masks real Firestore scene titles with generic `'Family Memory'`.
+ */
+export function resolveEffectiveStudioSessionId(
+  sessionId?: string | null,
+  explicitMemoryId?: string | null
+): string | null {
+  const cleanExplicit = explicitMemoryId?.trim();
+  if (cleanExplicit && cleanExplicit !== 'default') {
+    return cleanExplicit;
+  }
+
+  const cleanSession = sessionId?.trim();
+  if (cleanSession && cleanSession !== 'default') {
+    return cleanSession;
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const queryCandidate =
+        params.get('memoryId') ||
+        params.get('id') ||
+        params.get('promptId') ||
+        params.get('sessionId');
+      if (queryCandidate && queryCandidate.trim() && queryCandidate.trim() !== 'default') {
+        return queryCandidate.trim();
+      }
+
+      const prodMatch = window.location.pathname.match(/^\/studio\/production\/([^/?#]+)/i);
+      if (prodMatch?.[1] && !RESERVED_STUDIO_SEGMENTS.has(prodMatch[1].toLowerCase())) {
+        return decodeURIComponent(prodMatch[1]);
+      }
+    } catch {}
+  }
+
+  return cleanSession || null;
+}
+
 export function readPrompterSlateFromStorage(
   sessionId?: string | null
 ): PersistedPrompterSlatePayload | null {
   if (typeof window === 'undefined') return null;
+  const resolvedId = resolveEffectiveStudioSessionId(sessionId);
   try {
-    if (sessionId) {
-      const raw = window.localStorage.getItem(`${PROMPTER_SLATE_STORAGE_PREFIX}${sessionId}`);
+    if (resolvedId) {
+      const raw = window.localStorage.getItem(`${PROMPTER_SLATE_STORAGE_PREFIX}${resolvedId}`);
       if (raw) {
         return JSON.parse(raw) as PersistedPrompterSlatePayload;
       }
@@ -46,26 +97,54 @@ export function writePrompterSlateToStorage(
   payload: PersistedPrompterSlatePayload
 ): void {
   if (typeof window === 'undefined') return;
+  const resolvedId = resolveEffectiveStudioSessionId(sessionId);
   try {
     window.localStorage.setItem(PROMPTER_SLATE_PREF_KEY, String(payload.showSpokenSlate));
-    if (sessionId) {
+    if (resolvedId) {
       window.localStorage.setItem(
-        `${PROMPTER_SLATE_STORAGE_PREFIX}${sessionId}`,
+        `${PROMPTER_SLATE_STORAGE_PREFIX}${resolvedId}`,
         JSON.stringify(payload)
       );
     }
   } catch {}
 }
 
+function mergeDefinedSlateFields(
+  base: RawCinemaSlateInput,
+  override?: RawCinemaSlateInput | null
+): RawCinemaSlateInput {
+  if (!override) return base;
+  return {
+    ...base,
+    ...(override.title ? { title: override.title } : {}),
+    ...(override.chapterTitle ? { chapterTitle: override.chapterTitle } : {}),
+    ...(override.sceneNumber !== undefined && override.sceneNumber !== null
+      ? { sceneNumber: override.sceneNumber }
+      : {}),
+    ...(override.location ? { location: override.location } : {}),
+    ...(override.country ? { country: override.country } : {}),
+    ...(override.year !== undefined && override.year !== null && String(override.year).trim() !== ''
+      ? { year: override.year }
+      : {}),
+    ...(override.age !== undefined && override.age !== null && Number(override.age) > 0
+      ? { age: override.age }
+      : {}),
+    ...(override.narratorName ? { narratorName: override.narratorName } : {}),
+  };
+}
+
 function buildFallbackCurriculumMeta(
   sessionId?: string | null,
   fallbackAge?: number
 ): RawCinemaSlateInput {
-  let candidateId = sessionId || null;
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    const pathTail = window.location.pathname.split('/').filter(Boolean).pop() || null;
-    candidateId = params.get('promptId') || params.get('id') || pathTail || candidateId;
+  const candidateId = resolveEffectiveStudioSessionId(sessionId);
+
+  if (candidateId === 'first_flight_rehearsal') {
+    return {
+      title: 'First-Flight Studio Rehearsal',
+      chapterTitle: 'Soundstage Warm-Up Sandbox',
+      age: fallbackAge && fallbackAge > 0 ? fallbackAge : null,
+    };
   }
 
   if (candidateId && /einstein/i.test(candidateId)) {
@@ -94,34 +173,53 @@ function buildFallbackCurriculumMeta(
 /**
  * Read-only metadata hook for Soundstage & Popout Teleprompters.
  * Safely uses optional AuthContext (never throws in isolated unit tests without AuthProvider)
- * and keeps all Rule 22.2 Protected Components (ProductionDeck / SoloStage) 100% untouched.
+ * and resolves `/studio/production/[id]` path IDs so real scene titles, locations, and years render.
  */
 export function useMemorySlateMetadata(
   sessionId?: string | null,
-  fallbackAge?: number
+  fallbackAge?: number,
+  explicitMeta?: RawCinemaSlateInput | null
 ): RawCinemaSlateInput {
   const authState = useAuth();
   const uid = authState?.user?.uid || auth?.currentUser?.uid || null;
   const narratorDisplayName = authState?.user?.displayName || null;
+  const effectiveSessionId = resolveEffectiveStudioSessionId(sessionId);
 
   const [meta, setMeta] = useState<RawCinemaSlateInput>(() => {
-    const cached = readPrompterSlateFromStorage(sessionId);
-    if (cached?.slateMetadata?.title) {
-      return cached.slateMetadata;
-    }
-    return buildFallbackCurriculumMeta(sessionId, fallbackAge);
+    const base = buildFallbackCurriculumMeta(effectiveSessionId, fallbackAge);
+    const cached = readPrompterSlateFromStorage(effectiveSessionId);
+    const withCache =
+      cached?.slateMetadata?.title && cached.slateMetadata.title !== 'Family Memory'
+        ? mergeDefinedSlateFields(base, cached.slateMetadata)
+        : base;
+    return mergeDefinedSlateFields(withCache, explicitMeta);
   });
 
   useEffect(() => {
-    const baseFallback = buildFallbackCurriculumMeta(sessionId, fallbackAge);
+    const baseFallback = mergeDefinedSlateFields(
+      buildFallbackCurriculumMeta(effectiveSessionId, fallbackAge),
+      explicitMeta
+    );
 
-    if (!uid || !sessionId || sessionId === 'default') {
+    if (
+      !uid ||
+      !effectiveSessionId ||
+      effectiveSessionId === 'default' ||
+      effectiveSessionId === 'first_flight_rehearsal'
+    ) {
       setMeta((prev) => {
-        const nextTitle = prev.title || baseFallback.title;
-        const nextAge = prev.age ?? baseFallback.age;
-        const nextNarrator = prev.narratorName || narratorDisplayName || undefined;
+        const merged = mergeDefinedSlateFields(prev, baseFallback);
+        const nextTitle =
+          baseFallback.title && baseFallback.title !== 'Family Memory'
+            ? baseFallback.title
+            : prev.title || baseFallback.title;
+        const nextAge = merged.age ?? baseFallback.age;
+        const nextNarrator = merged.narratorName || narratorDisplayName || undefined;
         if (
           prev.title === nextTitle &&
+          prev.chapterTitle === merged.chapterTitle &&
+          prev.location === merged.location &&
+          prev.year === merged.year &&
           prev.age === nextAge &&
           prev.narratorName === nextNarrator
         ) {
@@ -129,7 +227,7 @@ export function useMemorySlateMetadata(
         }
         return {
           ...baseFallback,
-          ...prev,
+          ...merged,
           title: nextTitle,
           age: nextAge,
           narratorName: nextNarrator,
@@ -139,19 +237,24 @@ export function useMemorySlateMetadata(
     }
 
     try {
-      const memRef = doc(db, 'users', uid, 'memories', sessionId);
+      const memRef = doc(db, 'users', uid, 'memories', effectiveSessionId);
       const unsubscribe = onSnapshot(
         memRef,
         (snap) => {
           if (!snap.exists()) {
-            setMeta({
-              ...baseFallback,
-              narratorName: narratorDisplayName,
-            });
+            setMeta(
+              mergeDefinedSlateFields(
+                {
+                  ...baseFallback,
+                  narratorName: narratorDisplayName,
+                },
+                explicitMeta
+              )
+            );
             return;
           }
           const data = snap.data() as Record<string, any>;
-          const promptKey = data.promptId || data.sceneId || sessionId;
+          const promptKey = data.promptId || data.sceneId || effectiveSessionId;
           const scene =
             resolveSceneFromPromptId(promptKey) || getSceneById(promptKey);
           const part = scene ? getPartForScene(scene.id) : undefined;
@@ -163,42 +266,72 @@ export function useMemorySlateMetadata(
               ? data.date.trim().slice(0, 4)
               : null);
 
-          const resolved: RawCinemaSlateInput = {
-            title: data.title || data.sceneTitle || scene?.title || baseFallback.title,
-            chapterTitle:
-              data.chapterTitle || part?.title || scene?.partTitle || baseFallback.chapterTitle,
-            sceneNumber: scene?.sceneNumber ?? baseFallback.sceneNumber ?? null,
-            location: data.location || data.coordinates?.location || null,
-            country: data.country || null,
-            year,
-            age:
-              data.narratorAgeAtTime ||
-              data.coordinates?.ageAtTime ||
-              (fallbackAge && fallbackAge > 0 ? fallbackAge : null),
-            narratorName:
-              data.credits?.director ||
-              data.credits?.starring ||
-              narratorDisplayName ||
-              null,
-          };
+          const resolved: RawCinemaSlateInput = mergeDefinedSlateFields(
+            {
+              title: data.title || data.sceneTitle || scene?.title || baseFallback.title,
+              chapterTitle:
+                data.chapterTitle || part?.title || scene?.partTitle || baseFallback.chapterTitle,
+              sceneNumber: scene?.sceneNumber ?? baseFallback.sceneNumber ?? null,
+              location:
+                data.narratorLocationAtEvent ||
+                data.location ||
+                data.coordinates?.location ||
+                null,
+              country: data.country || null,
+              year,
+              age:
+                data.narratorAgeAtTime ||
+                data.coordinates?.ageAtTime ||
+                (fallbackAge && fallbackAge > 0 ? fallbackAge : null),
+              narratorName:
+                data.credits?.director ||
+                data.credits?.starring ||
+                narratorDisplayName ||
+                null,
+            },
+            explicitMeta
+          );
 
           setMeta(resolved);
         },
         () => {
-          setMeta({
-            ...baseFallback,
-            narratorName: narratorDisplayName,
-          });
+          setMeta(
+            mergeDefinedSlateFields(
+              {
+                ...baseFallback,
+                narratorName: narratorDisplayName,
+              },
+              explicitMeta
+            )
+          );
         }
       );
       return () => unsubscribe();
     } catch {
-      setMeta({
-        ...baseFallback,
-        narratorName: narratorDisplayName,
-      });
+      setMeta(
+        mergeDefinedSlateFields(
+          {
+            ...baseFallback,
+            narratorName: narratorDisplayName,
+          },
+          explicitMeta
+        )
+      );
     }
-  }, [uid, sessionId, fallbackAge, narratorDisplayName]);
+  }, [
+    uid,
+    effectiveSessionId,
+    fallbackAge,
+    narratorDisplayName,
+    explicitMeta?.title,
+    explicitMeta?.chapterTitle,
+    explicitMeta?.sceneNumber,
+    explicitMeta?.location,
+    explicitMeta?.country,
+    explicitMeta?.year,
+    explicitMeta?.age,
+    explicitMeta?.narratorName,
+  ]);
 
   return meta;
 }

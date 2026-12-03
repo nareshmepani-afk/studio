@@ -4458,10 +4458,10 @@ export default function SoloStage({
                  scale: 1,
                  left: `calc(50% - ${Math.round((customPrompterWidth ?? defaultPrompterWidth) / 2)}px)`,
                  x: prompterDragOffset.x,
-                 top: isInterviewerMinimised ? 104 : 180,
+                 top: isInterviewerMinimised ? 88 : 156,
                  y: prompterDragOffset.y,
                  width: customPrompterWidth ?? defaultPrompterWidth,
-                 height: customPrompterHeight ?? (isInterviewerMinimised ? 420 : 340),
+                 height: customPrompterHeight ?? (isInterviewerMinimised ? 450 : 390),
                } : prompterSize === 'mini' ? {
                  opacity: 1,
                  scale: 1,
@@ -4475,35 +4475,35 @@ export default function SoloStage({
                  opacity: 1,
                  scale: 1,
                  left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "22.5%",
-                 top: "14%",
+                 top: "12%",
                  x: prompterDragOffset.x,
                  y: prompterDragOffset.y,
                  width: customPrompterWidth ?? "55%",
-                 height: customPrompterHeight ?? "50%",
+                 height: customPrompterHeight ?? "56%",
                } : prompterSize === 'md' ? {
                  opacity: 1,
                  scale: 1,
                  left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "15%",
-                 top: "12%",
+                 top: "8%",
                  x: prompterDragOffset.x,
                  y: prompterDragOffset.y,
                  width: customPrompterWidth ?? "70%",
-                 height: customPrompterHeight ?? "60%",
+                 height: customPrompterHeight ?? "68%",
                } : {
                  opacity: 1,
                  scale: 1,
                  left: customPrompterWidth ? `calc(50% - ${Math.round(customPrompterWidth / 2)}px)` : "8%",
-                 top: "64px",
+                 top: "56px",
                  x: prompterDragOffset.x,
                  y: prompterDragOffset.y,
                  width: customPrompterWidth ?? "84%",
-                 height: customPrompterHeight ?? "68%",
+                 height: customPrompterHeight ?? "74%",
                }
              ) : {
                opacity: 1,
                scale: 1,
                left: `calc(100% - ${prompterWidth}px - 40px)`,
-               top: "64px",
+               top: "56px",
                x: prompterDragOffset.x,
                y: prompterDragOffset.y,
                width: prompterWidth,
@@ -4512,12 +4512,12 @@ export default function SoloStage({
              transition={isPrompterInteracting ? { duration: 0 } : { type: "spring", stiffness: 120, damping: 22 }}
              style={{
                touchAction: 'none',
-               maxHeight: 'calc(100% - 196px)',
+               maxHeight: isTheaterExpanded ? 'calc(100% - 188px)' : 'calc(100% - 152px)',
                ...(isTheaterExpanded ? { x: 0, y: 0 } : {})
              }}
              className={cn(
                "z-30 rounded-[2.5rem] shadow-2xl group/points overflow-hidden flex flex-col select-none relative",
-               isTheaterExpanded ? "absolute left-3 right-3 top-[52px] bottom-36 z-[55] rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl transition-all duration-300 ease-in-out cursor-default p-5 sm:p-6" : (prompterSize === 'mini' && !isTableReadActive) ? "p-4 bg-zinc-950/90" : "px-8 pt-6 pb-8",
+               isTheaterExpanded ? "absolute left-3 right-3 top-[52px] bottom-36 z-[55] rounded-2xl bg-slate-950/95 border border-slate-800 shadow-2xl transition-all duration-300 ease-in-out cursor-default p-5 sm:p-6" : (prompterSize === 'mini' && !isTableReadActive) ? "p-4 bg-zinc-950/90" : "px-5 pt-3.5 pb-4 sm:px-6",
                !isTheaterExpanded ? "cursor-grab active:cursor-grabbing" : "",
                (isMuted || !mounted || !techAlignmentConfirmed) && "hidden",
                isAlchemySaving || reviewTake || captureModality === 'raw' ? "opacity-0 pointer-events-none" : "opacity-100 blur-0",
@@ -4570,25 +4570,83 @@ export default function SoloStage({
                 </div>
               </>
             )}
-            {/* Header Top Line: Title & Size Actions */}
+            {/* Consolidated Single-Row Header: Blueprint, Remote/Modality Pills & Window/Theatre Controls */}
             <div 
               className={cn(
-                "flex items-center justify-between shrink-0 select-none border-b border-white/5 pb-2 mb-3 mt-1"
+                "flex flex-wrap items-center justify-between gap-2 shrink-0 select-none border-b border-white/5 pb-2 mb-2"
               )}
             >
-              <div className="flex items-center gap-3">
-                <div className={`w-2 h-2 rounded-full ${isRecording ? 'bg-rose-500 animate-pulse shadow-[0_0_10px_rgba(244,63,94,0.6)]' : 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]'}`} />
-                {prompterSize !== 'mini' && (
-                  <span className="text-[10px] font-black text-emerald-400/90 uppercase tracking-[0.25em] animate-pulse whitespace-nowrap">
-                    {isTableReadActive ? 'BLUEPRINT' : 'BLUEPRINT: SELECTED TAKE (ACT II)'}
-                  </span>
-                )}
-                {prompterSize === 'mini' && (
-                  <span className="text-[9px] font-black text-emerald-400/90 uppercase tracking-widest animate-pulse">BLUEPRINT</span>
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className={`w-2 h-2 rounded-full ${isRecording ? 'bg-rose-500 animate-pulse shadow-[0_0_10px_rgba(244,63,94,0.6)]' : 'bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]'}`} />
+                  {prompterSize !== 'mini' && (
+                    <span className="text-[10px] font-black text-emerald-400/90 uppercase tracking-[0.2em] whitespace-nowrap">
+                      {isTableReadActive ? 'BLUEPRINT' : 'BLUEPRINT (ACT II)'}
+                    </span>
+                  )}
+                  {prompterSize === 'mini' && (
+                    <span className="text-[9px] font-black text-emerald-400/90 uppercase tracking-widest">BLUEPRINT</span>
+                  )}
+                </div>
+
+                {prompterSize !== 'mini' && !isTableReadActive && (
+                  <div className="flex items-center gap-1.5" data-tour="remote-bridge">
+                    {/* QR Remote Controller Pair Trigger */}
+                    <QRController memoryId={data?.id || ''} peerState={peerState} />
+
+                    {/* Modality Mode Toggle Button */}
+                    <button
+                      onClick={toggleModalityMode}
+                      className={cn(
+                        "px-2.5 py-1 rounded-xl border text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
+                        modalityMode === 'interview'
+                          ? "bg-sky-500/20 border-sky-500/30 text-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)] hover:bg-sky-500/30"
+                          : "bg-white/5 border-white/10 text-white/60 hover:text-white hover:bg-white/10"
+                      )}
+                      title="Toggle Scripted vs Interview Mode"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{modalityMode === 'interview' ? 'Interview' : 'Scripted'}</span>
+                    </button>
+                  </div>
                 )}
               </div>
-              <div className="flex items-center gap-2">
+
+              <div className="flex items-center gap-1.5 shrink-0">
                 <TooltipProvider delayDuration={200}>
+                  {/* Standalone Lens-Aligned OS Pop-Out Window (Option B Shortcut) */}
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        data-testid="HS_STAGE_POPOUT_WINDOW_BTN"
+                        data-hotspot-id="HS_STAGE_POPOUT_WINDOW_BTN"
+                        onClick={() => {
+                          const targetSession = (data?.id && data.id !== 'default') ? data.id : sessionId;
+                          if (!targetSession || typeof window === 'undefined') return;
+                          const width = 800;
+                          const height = 380;
+                          const left = Math.max(0, Math.round((window.screen.width - width) / 2));
+                          window.open(
+                            `/studio/teleprompter-popout?sessionId=${encodeURIComponent(targetSession)}`,
+                            `TeleprompterPopout_${targetSession}`,
+                            `width=${width},height=${height},top=0,left=${left},menubar=no,toolbar=no,location=no,status=no,resizable=yes`
+                          );
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/15 text-zinc-200 hover:text-white hover:bg-white/10 transition-all cursor-pointer flex items-center gap-1.5 shrink-0 active:scale-95"
+                      >
+                        <Airplay className="w-3 h-3 text-cyan-400" />
+                        <span className="text-[9px] font-black uppercase tracking-wider">Pop Out</span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="bg-neutral-950 border-white/10 max-w-[240px] p-3 text-xs leading-relaxed text-zinc-300 shadow-2xl z-[10002]">
+                      <div className="space-y-1">
+                        <p className="font-bold text-[9px] uppercase tracking-widest text-cyan-400">Pop Out Window</p>
+                        <p className="text-[10px] text-zinc-400 leading-normal">Open a standalone, bezel-less teleprompter window aligned directly beneath your webcam lens.</p>
+                      </div>
+                    </TooltipContent>
+                  </Tooltip>
+
                   {/* Theatre View Tooltip */}
                   <Tooltip>
                     <TooltipTrigger asChild>
@@ -4667,33 +4725,8 @@ export default function SoloStage({
                 </TooltipProvider>
               </div>
             </div>
-
-            {/* Header Second Row: Action Buttons */}
-            {prompterSize !== 'mini' && !isTableReadActive && (
-              <div className="flex items-center justify-between gap-4 border-b border-white/5 pb-3 mb-4 shrink-0">
-                <div className="flex items-center gap-2" data-tour="remote-bridge">
-                  {/* QR Remote Controller Pair Trigger */}
-                  <QRController memoryId={data?.id || ''} peerState={peerState} />
-
-                  {/* Modality Mode Toggle Button */}
-                  <button
-                    onClick={toggleModalityMode}
-                    className={cn(
-                      "px-3 py-1.5 rounded-xl border text-[9px] font-black uppercase tracking-wider transition-all flex items-center gap-1.5 cursor-pointer",
-                      modalityMode === 'interview'
-                        ? "bg-sky-500/20 border-sky-500/30 text-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.25)] hover:bg-sky-500/30"
-                        : "bg-white/5 border-white/10 text-white/60 hover:text-white hover:bg-white/10"
-                    )}
-                    title="Toggle Scripted vs Interview Mode"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    <span>{modalityMode === 'interview' ? 'Interview' : 'Scripted'}</span>
-                  </button>
-                </div>
-              </div>
-            )}
             
-            <div className={cn("flex-grow flex overflow-hidden min-h-0", prompterSize === 'mini' ? "gap-2" : "gap-8")}>
+            <div className={cn("flex-grow flex overflow-hidden min-h-0", prompterSize === 'mini' ? "gap-2" : "gap-6")}>
               {/* Main Teleprompter */}
               <div className="flex-grow min-w-0 h-full">
                 <Teleprompter 
@@ -4715,6 +4748,15 @@ export default function SoloStage({
                   onEditScript={() => setProductionStage(0)}
                   onStartPerformance={handleStartCapture}
                   isStageRecording={isRecording || isCountingIn}
+                  memoryId={data?.id || null}
+                  initialSlateMeta={{
+                    title: data?.title || null,
+                    chapterTitle: (data as any)?.chapterTitle || null,
+                    location: (data as any)?.narratorLocationAtEvent || data?.location || null,
+                    country: (data as any)?.country || null,
+                    year: (data as any)?.year || (data as any)?.dateComponents?.year || null,
+                    age: (data as any)?.narratorAgeAtTime ?? null,
+                  }}
                 />
               </div>
             </div>

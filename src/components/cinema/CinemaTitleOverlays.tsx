@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Film, MapPin, CalendarDays, Sparkles, SkipForward } from 'lucide-react';
 
 export interface RawCinemaSlateInput {
@@ -534,63 +535,219 @@ export const SpokenSlatePrompterCue: React.FC<SpokenSlatePrompterCueProps> = ({
   isLeadInHolding = false,
   compact = false,
 }) => {
+  const normalisedMeta = useMemo(() => normaliseCinemaSlateMeta(meta), [meta]);
   const spokenLine = useMemo(() => formatSpokenSlateCueText(meta), [meta]);
+  const [isPopoutOpen, setIsPopoutOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isPopoutOpen || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setIsPopoutOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPopoutOpen]);
 
   return (
-    <div
-      data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_HEADER"
-      data-hotspot-id="HS_TELEPROMPTER_SPOKEN_SLATE_HEADER"
-      className={`not-italic font-sans rounded-2xl border transition-all select-none ${
-        enabled
-          ? isLeadInHolding
-            ? 'bg-amber-950/60 border-amber-400 shadow-[0_0_25px_rgba(245,158,11,0.28)]'
-            : 'bg-amber-950/30 border-amber-500/35'
-          : 'bg-zinc-950/50 border-white/10 opacity-75'
-      } ${compact ? 'p-3 mb-3' : 'p-4 mb-6'}`}
-    >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-widest text-amber-300">
-          <span aria-hidden="true" className="text-amber-400 shrink-0 text-xs">🎬</span>
-          <span>
-            {isLeadInHolding
-              ? 'Speak Title Aloud Now (2.5s Lead-In)...'
-              : 'Optional Spoken Opening Slate'}
-          </span>
-        </div>
+    <>
+      <div
+        data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_HEADER"
+        data-hotspot-id="HS_TELEPROMPTER_SPOKEN_SLATE_HEADER"
+        className={`not-italic font-sans rounded-xl border transition-all select-none ${
+          enabled
+            ? isLeadInHolding
+              ? 'bg-amber-950/65 border-amber-400 shadow-[0_0_24px_rgba(245,158,11,0.28)]'
+              : 'bg-amber-950/30 border-amber-500/35'
+            : 'bg-zinc-950/50 border-white/10 opacity-80'
+        } ${compact ? 'px-2.5 py-1.5 mb-2.5' : 'px-3 py-2 mb-3'}`}
+      >
+        <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+          <div className="min-w-0 flex-1 flex items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase tracking-wider text-amber-300 shrink-0">
+              <span aria-hidden="true" className="text-amber-400 text-xs">🎬</span>
+              <span>{isLeadInHolding ? 'Speak Now (2.5s):' : 'Slate:'}</span>
+            </span>
 
-        <button
-          type="button"
-          data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_TOGGLE"
-          data-hotspot-id="HS_TELEPROMPTER_SPOKEN_SLATE_TOGGLE"
-          onClick={(e) => {
-            e.stopPropagation();
-            onToggle(!enabled);
-          }}
-          aria-pressed={enabled}
-          className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
-            enabled
-              ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 hover:bg-amber-400/30'
-              : 'bg-white/5 border-white/15 text-zinc-400 hover:text-white'
-          }`}
-        >
-          {enabled ? 'Speak Title: ON' : 'Speak Title: OFF'}
-        </button>
-      </div>
+            {enabled ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsPopoutOpen(true);
+                }}
+                title={`${spokenLine} — Click to pop out full Opening Slate cue card`}
+                className="min-w-0 flex-1 text-left truncate bg-transparent border-0 p-0 cursor-pointer group/slate-line"
+              >
+                <span
+                  data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_LINE"
+                  className={`${
+                    compact ? 'text-xs sm:text-sm' : 'text-sm sm:text-base'
+                  } font-serif italic text-amber-100 group-hover/slate-line:text-white leading-snug truncate block transition-colors`}
+                >
+                  &ldquo;{spokenLine}&rdquo;
+                </span>
+              </button>
+            ) : (
+              <span className="text-[11px] font-mono text-zinc-400 truncate">
+                Optional Spoken Opening Slate (Muted)
+              </span>
+            )}
+          </div>
 
-      {enabled && (
-        <div className="mt-2 space-y-1">
-          <p
-            data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_LINE"
-            className={`${compact ? 'text-sm sm:text-base' : 'text-lg sm:text-xl'} font-serif italic text-amber-100 leading-snug`}
-          >
-            &ldquo;{spokenLine}&rdquo;
-          </p>
-          <div className="text-[11px] font-mono text-amber-200/75 flex items-center gap-1.5">
-            <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
-            <span>Pause one calm breath, then begin your story below (not saved into printed prose).</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_POPOUT_BTN"
+              data-hotspot-id="HS_TELEPROMPTER_SPOKEN_SLATE_POPOUT_BTN"
+              aria-expanded={isPopoutOpen}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsPopoutOpen(true);
+              }}
+              title="Open full Spoken Opening Slate in a Pop-Out cue box"
+              className="min-h-[30px] px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/25 hover:text-white transition-colors cursor-pointer inline-flex items-center gap-1"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="w-3 h-3 text-amber-300 shrink-0"
+              >
+                <polyline points="15 3 21 3 21 9" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="21" y1="3" x2="14" y2="10" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+              <span>Pop Out</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_TOGGLE"
+              data-hotspot-id="HS_TELEPROMPTER_SPOKEN_SLATE_TOGGLE"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggle(!enabled);
+              }}
+              aria-pressed={enabled}
+              className={`min-h-[30px] px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                enabled
+                  ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 hover:bg-amber-400/30'
+                  : 'bg-white/5 border-white/15 text-zinc-400 hover:text-white'
+              }`}
+            >
+              {enabled ? 'Speak Title: ON' : 'Speak Title: OFF'}
+            </button>
           </div>
         </div>
-      )}
-    </div>
+      </div>
+
+      {isPopoutOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_POPOUT_BACKDROP"
+            onClick={() => setIsPopoutOpen(false)}
+            className="fixed inset-0 z-[10045] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Optional Spoken Opening Slate"
+              data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_POPOUT_CARD"
+              onClick={(e) => e.stopPropagation()}
+              className="w-[92vw] max-w-xl max-h-[calc(100vh-48px)] overflow-y-auto rounded-3xl bg-slate-950/95 backdrop-blur-2xl border border-amber-400/40 shadow-[0_24px_80px_rgba(0,0,0,0.9)] p-5 sm:p-6 text-left not-italic font-sans space-y-4 select-none"
+            >
+              <div className="flex items-center justify-between gap-3 flex-wrap border-b border-white/10 pb-3">
+                <div className="inline-flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-widest text-amber-300">
+                  <Film className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span>Optional Spoken Opening Slate</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onToggle(!enabled)}
+                    aria-pressed={enabled}
+                    className={`min-h-[32px] px-3 py-1 rounded-xl text-[10px] font-mono font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                      enabled
+                        ? 'bg-amber-400/20 border-amber-400/50 text-amber-200 hover:bg-amber-400/30'
+                        : 'bg-white/5 border-white/15 text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {enabled ? 'Speak Title: ON' : 'Speak Title: OFF'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_POPOUT_CLOSE"
+                    onClick={() => setIsPopoutOpen(false)}
+                    aria-label="Close Opening Slate Pop-Out"
+                    className="min-h-[32px] px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-zinc-300 hover:text-white text-[10px] font-mono font-bold uppercase tracking-wider inline-flex items-center gap-1 transition-colors cursor-pointer"
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="w-3.5 h-3.5"
+                    >
+                      <line x1="18" y1="6" x2="6" y2="18" />
+                      <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-gradient-to-br from-amber-950/45 via-slate-950 to-stone-950 border border-amber-500/30 p-4 sm:p-5 space-y-3">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-[10px] font-mono font-bold uppercase tracking-widest max-w-full">
+                  <span className="truncate">{normalisedMeta.chapterOverline}</span>
+                </div>
+
+                <p
+                  data-testid="HS_TELEPROMPTER_SPOKEN_SLATE_POPOUT_TEXT"
+                  className="text-xl sm:text-2xl font-serif italic text-amber-50 leading-relaxed break-words"
+                >
+                  &ldquo;{spokenLine}&rdquo;
+                </p>
+
+                {(normalisedMeta.coordinatesLine || normalisedMeta.narratorAttribution) && (
+                  <p className="text-xs font-mono text-amber-200/85 flex items-center gap-1.5 flex-wrap pt-1 border-t border-amber-400/15">
+                    {normalisedMeta.locationLabel && (
+                      <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    )}
+                    <span>
+                      {[normalisedMeta.coordinatesLine, normalisedMeta.narratorAttribution]
+                        .filter(Boolean)
+                        .join(' • ')}
+                    </span>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-start gap-2 rounded-xl bg-white/[0.03] border border-white/10 p-3 text-xs text-zinc-300 leading-relaxed">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <p>
+                  {enabled
+                    ? 'When you start recording, speak this opening line calmly, pause for one gentle breath, and then begin reading your memoir story below. This spoken cue never alters your printed memoir prose.'
+                    : 'Spoken Opening Slate is currently muted. Toggle "Speak Title: ON" above if you would like a 2.5-second lead-in pause to introduce your scene aloud.'}
+                </p>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
   );
 };
