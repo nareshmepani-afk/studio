@@ -775,7 +775,9 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
         effectiveEditingAuthority === 'fireside_flexible';
 
     const handleUpdate = useCallback((updatedData: MemoryData) => {
+        const isAddMemoryRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/add-memory');
         if (
+            !isAddMemoryRoute &&
             isFiresideFlexible &&
             !isElevatedLocallyRef.current &&
             updatedData &&
@@ -926,8 +928,9 @@ const ProductionDeck = React.forwardRef<any, ProductionDeckProps>(({
 
         const isAct1 = currentStage === 0;
 
-        // MW-88-T2: Studio Elevation Ratchet — Intercept Act I -> Act II ("ENTER THE WEAVE") when story is in flexible status
-        if (isAct1 && isFiresideFlexible && !isElevatedLocallyRef.current) {
+        // MW-88-T2: Studio Elevation Ratchet — Intercept Act I -> Act II ("ENTER THE WEAVE") when story is in flexible status (never on /add-memory)
+        const isAddMemoryRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/add-memory');
+        if (isAct1 && !isAddMemoryRoute && isFiresideFlexible && !isElevatedLocallyRef.current) {
             pendingNextActRef.current = true;
             setIsElevationModalOpen(true);
             return;
