@@ -460,6 +460,19 @@ export default function AdminDashboardContent() {
 
                 <button
                   type="button"
+                  onClick={() => selectSuite('decisions')}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition duration-200 cursor-pointer ${
+                    activeSuite === 'decisions'
+                      ? 'bg-sky-500/20 border border-sky-500/40 text-sky-300'
+                      : 'border border-transparent text-slate-400 hover:bg-slate-800/40 hover:text-slate-200'
+                  }`}
+                >
+                  <ClipboardCheck className="h-4 w-4 text-sky-400" />
+                  <span>Founder Decisions</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => selectSuite('business')}
                   className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition duration-200 cursor-pointer ${
                     activeSuite === 'business'

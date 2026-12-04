@@ -41,6 +41,8 @@ interface MintedVoucherItem {
   status: 'unredeemed' | 'redeemed';
   purchasedAt: string;
   giftMessage: string;
+  emailSentAt?: number;
+  resendMessageId?: string;
 }
 
 interface DedicationPreset {
@@ -165,7 +167,38 @@ export function VoucherMintingConsole() {
   const [isCheckingGrammar, setIsCheckingGrammar] = useState(false);
   const [historyStack, setHistoryStack] = useState<string[]>([]);
 
+  const [sendingCode, setSendingCode] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  const handleSendGiftEmail = async (item: MintedVoucherItem) => {
+    if (!item.recipientEmail || sendingCode) return;
+    setSendingCode(item.code);
+    try {
+      const res = await fetch('/api/admin/vouchers/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: item.code,
+          recipientEmail: item.recipientEmail,
+          recipientName: item.recipientName,
+          giverName: item.giverName,
+          giftMessage: item.giftMessage,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.ok) {
+        setMintedList((prev) =>
+          prev.map((v) =>
+            v.code === item.code
+              ? { ...v, emailSentAt: json.emailSentAt, resendMessageId: json.resendMessageId || undefined }
+              : v
+          )
+        );
+      }
+    } finally {
+      setSendingCode(null);
+    }
+  };
   const [mintedList, setMintedList] = useState<MintedVoucherItem[]>([
     {
       code: 'MW-VAULT-7K8P-9Q2M',
@@ -754,6 +787,27 @@ export function VoucherMintingConsole() {
               </div>
 
               <div className="flex items-center gap-2 self-end md:self-auto shrink-0">
+                {item.recipientEmail && (
+                  <button
+                    type="button"
+                    disabled={Boolean(item.emailSentAt) || sendingCode === item.code}
+                    onClick={() => handleSendGiftEmail(item)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-mono border flex items-center gap-1.5 transition cursor-pointer ${
+                      item.emailSentAt
+                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 cursor-default'
+                        : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/40'
+                    }`}
+                    title={item.resendMessageId ? `Resend ID: ${item.resendMessageId}` : `Send gift email to ${item.recipientEmail}`}
+                  >
+                    <span>
+                      {sendingCode === item.code
+                        ? 'Sending...'
+                        : item.emailSentAt
+                        ? 'Email Sent ✓'
+                        : 'Send Gift Email'}
+                    </span>
+                  </button>
+                )}
                 <button
                   onClick={() => copyUnboxingLink(item.code)}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono border border-slate-700 flex items-center gap-1.5 transition cursor-pointer"

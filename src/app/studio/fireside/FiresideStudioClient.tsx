@@ -1790,7 +1790,7 @@ export default function FiresideStudioClient() {
     ? hasCompletedReel
       ? 'Next: Cut'
       : isReviewingTake
-      ? 'Review & Keep ↑'
+      ? 'Keep & Next: Cut →'
       : 'Record Scene'
     : effectiveActStage === 4
     ? 'Next: Premiere'
