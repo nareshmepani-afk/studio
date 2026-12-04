@@ -1789,6 +1789,8 @@ export default function FiresideStudioClient() {
     : effectiveActStage === 3
     ? hasCompletedReel
       ? 'Next: Cut'
+      : isReviewingTake
+      ? 'Review & Keep ↑'
       : 'Record Scene'
     : effectiveActStage === 4
     ? 'Next: Premiere'

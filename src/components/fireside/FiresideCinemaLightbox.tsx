@@ -341,7 +341,7 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Cinema preview: ${sceneTitle}`}
-      className="fixed inset-0 z-50 bg-black/95 backdrop-blur-2xl flex flex-col justify-between p-4 sm:p-6 lg:p-8 select-none animate-in fade-in duration-300"
+      className="fixed inset-0 z-[100] bg-black/95 backdrop-blur-2xl flex flex-col justify-between p-4 sm:p-6 lg:p-8 select-none animate-in fade-in duration-300"
     >
       {/* Top Header Bar */}
       <header className="w-full max-w-6xl mx-auto flex items-center justify-between z-20 py-2 border-b border-stone-800/80">
