@@ -5061,7 +5061,7 @@ export default function SoloStage({
                         className={cn(
                           "absolute bg-slate-950/85 backdrop-blur-3xl border border-sky-500/30 shadow-2xl z-20 overflow-hidden flex cursor-grab active:cursor-grabbing select-none",
                           isInterviewerMinimised ? "rounded-full px-4 py-2 flex-row items-center justify-between gap-3" : "rounded-[2.5rem] p-6",
-                          isAlchemySaving || reviewTake || captureModality === 'raw' ? "opacity-0 pointer-events-none" : "opacity-100 pointer-events-auto",
+                          isAlchemySaving || reviewTake || captureModality === 'raw' || isRecording ? "opacity-0 pointer-events-none" : "opacity-100 pointer-events-auto",
                           !isInterviewerMinimised && (prompterLayout === 'center' ? "flex-row items-center gap-6 justify-between" : "flex-col text-center justify-between")
                         )}
                       >

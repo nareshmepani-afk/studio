@@ -844,12 +844,21 @@ export async function checkAndPolishGrammar(text: string): Promise<string> {
     `;
 
     const { text: resultText } = await pRetry(async () => {
-      return await ai.generate({
-        prompt,
-        model: GENKIT_MODELS.FLASH_LITE,
-        config: { maxOutputTokens: 1500, temperature: 0.1 },
-      });
-    }, { retries: 2 });
+      try {
+        return await ai.generate({
+          prompt,
+          model: GENKIT_MODELS.FLASH_LITE,
+          config: { maxOutputTokens: 1500, temperature: 0.1 },
+        });
+      } catch (liteErr) {
+        console.warn("[AI Weaver] checkAndPolishGrammar FLASH_LITE failed, falling back to FLASH:", liteErr);
+        return await ai.generate({
+          prompt,
+          model: GENKIT_MODELS.FLASH,
+          config: { maxOutputTokens: 1500, temperature: 0.1 },
+        });
+      }
+    }, { retries: 1 });
     
     let raw = (resultText?.trim() || text)
       .replace(/^```(?:markdown|text)?\s*|\s*```$/g, '')
