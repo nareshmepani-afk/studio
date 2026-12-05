@@ -7,6 +7,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { motion } from 'framer-motion';
 import { Check, Coffee, Sparkles, Loader2, ArrowRight, Gift } from 'lucide-react';
 import { StorageCalculator } from '@/components/public/StorageCalculator';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -137,6 +139,19 @@ export function PricingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
+  const [activeMembershipTier, setActiveMembershipTier] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.uid || !db) {
+      setActiveMembershipTier(null);
+      return;
+    }
+    const unsub = onSnapshot(doc(db, 'users', user.uid), (snap) => {
+      const data = snap.data();
+      setActiveMembershipTier(typeof data?.membershipTier === 'string' ? data.membershipTier : null);
+    });
+    return () => unsub();
+  }, [user?.uid]);
 
   useEffect(() => {
     if (searchParams.get('checkout') === 'cancelled') {
@@ -230,7 +245,7 @@ export function PricingContent() {
                       : 'border-white/10'
                   }`}
                 >
-                  {(user as any)?.membershipTier === tier.id ? (
+                  {activeMembershipTier === tier.id ? (
                     <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold bg-emerald-500 text-black shadow-lg">
                       <Sparkles className="inline-block w-3 h-3 mr-1 mb-0.5" />
                       Active Plan
