@@ -30,10 +30,21 @@ export async function POST(req: NextRequest) {
     const fromEmail = process.env.RESEND_FROM_EMAIL || 'Memory Weaver <concierge@memoryweaver.studio>';
 
     const unboxingUrl = `${resolvePublicAppUrl()}/unboxing/${code}`;
+    const plainText = [
+      `Welcome, ${recipientName}`,
+      '',
+      giftMessage || 'Your memories are the foundation of our family.',
+      '',
+      `Open Your Heirloom Pass: ${unboxingUrl}`,
+      `Pass Code: ${code}`,
+    ].join('\n');
+
     const { data, error } = await resend.emails.send({
       from: fromEmail,
+      replyTo: 'concierge@memoryweaver.studio',
       to: [recipientEmail],
       subject: `${giverName} has gifted you a Memory Weaver Heirloom`,
+      text: plainText,
       html: `<div style="font-family:Georgia,serif;max-width:560px;margin:0 auto;padding:24px;background:#0c0a09;color:#f5f5f4;border-radius:12px;">
         <h2 style="color:#fbbf24;margin-bottom:12px;">Welcome, ${recipientName}</h2>
         <p style="line-height:1.6;color:#d6d3d1;">${giftMessage || 'Your memories are the foundation of our family.'}</p>

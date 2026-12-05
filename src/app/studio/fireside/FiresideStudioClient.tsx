@@ -1833,7 +1833,12 @@ export default function FiresideStudioClient() {
         handleUserSelectActStage(4);
       } else if (typeof document !== 'undefined') {
         const el = document.getElementById('fireside-active-studio');
-        el?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        if (isReviewingTake) {
+          setNotification('Tap "Keep This Video Memo" above to save your take, then advance to Cut.');
+        } else {
+          setNotification('Tap the Record button above to capture your scene.');
+        }
       }
     } else if (effectiveActStage === 4) {
       handleUserSelectActStage(5);
