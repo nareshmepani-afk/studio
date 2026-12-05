@@ -230,14 +230,19 @@ export function PricingContent() {
                       : 'border-white/10'
                   }`}
                 >
-                  {tier.badge && (
+                  {(user as any)?.membershipTier === tier.id ? (
+                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold bg-emerald-500 text-black shadow-lg">
+                      <Sparkles className="inline-block w-3 h-3 mr-1 mb-0.5" />
+                      Active Plan
+                    </div>
+                  ) : tier.badge ? (
                     <div className={`absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold ${
                       tier.isFeatured ? 'bg-amber-500 text-black' : 'bg-neutral-800 text-neutral-300 border border-white/10'
                     }`}>
                       {tier.isFeatured && <Sparkles className="inline-block w-3 h-3 mr-1 mb-0.5" />}
                       {tier.badge}
                     </div>
-                  )}
+                  ) : null}
                   
                   <div className="mb-8">
                     <h3 className="font-serif text-2xl font-medium text-white mb-2">{tier.name}</h3>
