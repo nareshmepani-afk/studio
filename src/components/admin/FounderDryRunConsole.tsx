@@ -611,6 +611,7 @@ export function FounderDryRunConsole({
                     {state.status === 'PASS' && <CheckCircle2 className="h-3.5 w-3.5" />}
                     <span>
                       {allChecksReady ? `PASS (${checkSummary.total}/${checkSummary.total} Ready)` : 'PASS'}
+                      {allChecksReady && state.status !== 'PASS' ? ' • Click to Certify' : ''}
                     </span>
                   </button>
                   <button
