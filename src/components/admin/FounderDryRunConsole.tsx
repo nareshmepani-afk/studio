@@ -572,9 +572,26 @@ export function FounderDryRunConsole({
 
               {/* Zone 3: Horizontal Verdict Row */}
               <div className="rounded-xl border border-slate-800/90 bg-slate-950/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400">
-                  Dry-Run Verdict:
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400">
+                    Dry-Run Verdict:
+                  </span>
+                  {state.updatedAtIso && (
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {new Date(state.updatedAtIso).toLocaleString('en-GB', {
+                        day: '2-digit',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                  )}
+                  {state.status === 'SNAG' && storedSha && liveSha && storedSha !== liveSha && (
+                    <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/40">
+                      Retest Needed ({liveSha})
+                    </span>
+                  )}
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
