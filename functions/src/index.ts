@@ -36,20 +36,62 @@ interface MediaProbeResult {
   isMp4: boolean;
 }
 
+// INVARIANT (MW-467): Never overwrite an existing users/{uid} document with an unmerged .set(userProfile).
+// Client registration (useAuth.tsx) and /api/gift/redeem complete before cold-started auth.user().onCreate runs;
+// an unmerged .set() previously wiped membershipTier, directorPassStatus, role, vaultQuotaGb, and giftRedeemedCode.
 exports.createUserProfile = functions.auth.user().onCreate(async (user) => {
-  const userProfile: User = {
-    id: user.uid,
-    email: user.email!,
-    name: user.displayName!,
-    createdAt: new Date().toISOString(),
-    hostPassStatus: "free_host_pass_active",
-    freeHostPassActivatedDate: new Date().toISOString(),
-    sharedAccessStatus: "no_pass_initiated",
-    storageUsedBytes: 0,
-    storageQuota: { total: STANDARD_HOST_STORAGE_QUOTA_BYTES, used: 0 },
-  };
+  const db = admin.firestore();
+  const userRef = db.collection("users").doc(user.uid);
+  const nowIso = new Date().toISOString();
 
-  await admin.firestore().collection("users").doc(user.uid).set(userProfile);
+  await db.runTransaction(async (tx) => {
+    const existingSnap = await tx.get(userRef);
+    if (existingSnap.exists) {
+      const existing = existingSnap.data() || {};
+      const backfill: Record<string, unknown> = {};
+      if (!existing.uid) backfill.uid = user.uid;
+      if (!existing.id) backfill.id = user.uid;
+      if (!existing.email && user.email) backfill.email = user.email;
+      if (!existing.displayName && !existing.name && user.displayName) {
+        backfill.displayName = user.displayName;
+        backfill.name = user.displayName;
+      }
+      if (!existing.role) backfill.role = "Director";
+      if (!existing.subscriptionStatus) backfill.subscriptionStatus = "trial";
+      if (!existing.directorPassStatus) {
+        backfill.directorPassStatus =
+          existing.hostPassStatus === "paid_host_pass_active"
+            ? "paid_host_pass_active"
+            : "free_host_pass_active";
+      }
+      if (!existing.sharedAccessStatus) backfill.sharedAccessStatus = "no_pass_initiated";
+
+      if (Object.keys(backfill).length > 0) {
+        tx.set(userRef, backfill, { merge: true });
+      }
+      return;
+    }
+
+    const userProfile: User = {
+      id: user.uid,
+      uid: user.uid,
+      email: user.email || "",
+      name: user.displayName || null,
+      displayName: user.displayName || null,
+      role: "Director",
+      subscriptionStatus: "trial",
+      createdAt: nowIso,
+      directorPassStatus: "free_host_pass_active",
+      freeDirectorPassActivatedDate: nowIso,
+      hostPassStatus: "free_host_pass_active",
+      freeHostPassActivatedDate: nowIso,
+      sharedAccessStatus: "no_pass_initiated",
+      storageUsedBytes: 0,
+      storageQuota: { total: STANDARD_HOST_STORAGE_QUOTA_BYTES, used: 0 },
+    };
+
+    tx.set(userRef, userProfile, { merge: true });
+  });
 });
 
 function resolveFfmpegBin(): string {

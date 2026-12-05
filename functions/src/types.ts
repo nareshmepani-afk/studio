@@ -96,8 +96,12 @@ export interface PromptGroup {
 
 export interface User {
     id: string;
+    uid?: string;
     email: string;
-    name?: string;
+    name?: string | null;
+    displayName?: string | null;
+    role?: string;
+    subscriptionStatus?: string;
     createdAt: string;
     updatedAt?: string;
     avatarUrl?: string;
@@ -108,9 +112,16 @@ export interface User {
     sharedAccessStatus: 'no_pass_initiated' | 'free_pass_active' | 'paid_pass_active' | 'free_pass_expired' | 'paid_pass_expired';
     freePassActivatedDate?: string;
     paidPassExpiryDate?: string;
+    directorPassStatus?: 'no_pass_initiated' | 'free_host_pass_active' | 'paid_host_pass_active' | 'free_host_pass_expired' | 'paid_host_pass_expired';
+    freeDirectorPassActivatedDate?: string;
+    paidDirectorPassExpiryDate?: string | null;
     hostPassStatus: 'no_pass_initiated' | 'free_host_pass_active' | 'paid_host_pass_active' | 'free_host_pass_expired' | 'paid_host_pass_expired';
     freeHostPassActivatedDate?: string;
     paidHostPassExpiryDate?: string;
+    membershipTier?: string;
+    vaultQuotaGb?: number;
+    giftRedeemedCode?: string;
+    giftGiverName?: string;
     storageUsedBytes: number;
     storageQuota: { total: number; used: number };
 }

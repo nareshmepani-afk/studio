@@ -104,8 +104,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const userProfileRef = doc(db, 'users', firebaseUser.uid);
         profileUnsubscribe = onSnapshot(userProfileRef, (doc) => {
-          const userData = doc.exists() ? (doc.data() as UserAccount) : { isPremium: false };
-          const fullUser = { ...firebaseUser, email: firebaseUser.email ?? "", ...userData };
+          // INVARIANT (MW-467): Normalise legacy hostPassStatus -> directorPassStatus and preserve explicit uid/displayName.
+          const userData: Partial<UserAccount> = doc.exists() ? (doc.data() as UserAccount) : { isPremium: false };
+          const normalizedPassStatus = userData.directorPassStatus || userData.hostPassStatus;
+          const fullUser = {
+            ...firebaseUser,
+            uid: firebaseUser.uid,
+            email: firebaseUser.email ?? userData.email ?? "",
+            displayName: userData.displayName || userData.name || firebaseUser.displayName || null,
+            ...userData,
+            ...(normalizedPassStatus ? { directorPassStatus: normalizedPassStatus } : {}),
+          };
           setUser(fullUser as CombinedUser);
           setLoading(false);
         }, (error) => {
@@ -225,7 +234,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(userProfileRef, newUserProfile);
+      // INVARIANT (MW-467): Merge profile write so concurrent server/Cloud Function fields are never clobbered.
+      await setDoc(userProfileRef, newUserProfile, { merge: true });
 
       let target = redirectTo;
       let claimedMemoryId: string | undefined;

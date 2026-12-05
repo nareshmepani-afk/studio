@@ -103,11 +103,20 @@ export function Navbar() {
   const isInterviewer = pathname?.startsWith('/interviewer');
   
   // PREMIUM ACCESS LOGIC: Check if the user has a valid Director Pass
-  const hasDirectorPass = user?.role === 'Director' || 
-                          user?.subscriptionStatus === 'trial' ||
-                          user?.subscriptionStatus === 'active' ||
-                          user?.directorPassStatus === 'free_host_pass_active' || 
-                          user?.directorPassStatus === 'paid_host_pass_active';
+  // INVARIANT (MW-467): Recognise gifted/paid membershipTier, Super Admin, and legacy hostPassStatus so Memory Studio is never falsely greyed out.
+  const hasDirectorPass =
+    user?.role === 'Director' ||
+    user?.role === 'Super Admin' ||
+    user?.subscriptionStatus === 'trial' ||
+    user?.subscriptionStatus === 'active' ||
+    user?.directorPassStatus === 'free_host_pass_active' ||
+    user?.directorPassStatus === 'paid_host_pass_active' ||
+    user?.hostPassStatus === 'free_host_pass_active' ||
+    user?.hostPassStatus === 'paid_host_pass_active' ||
+    user?.membershipTier === 'generational_vault' ||
+    user?.membershipTier === 'director_pass' ||
+    user?.membershipTier === 'director_monthly' ||
+    Boolean(user?.giftRedeemedCode);
 
   // Specific Roles Views
   const isGuestDirectorView = pathname === '/director';
@@ -169,8 +178,8 @@ export function Navbar() {
                            <Clapperboard className="mr-1.5 h-4 w-4 shrink-0" strokeWidth={2.5} /> <span className="hidden lg:inline">Memory&nbsp;</span>Studio 
                         </div>
                       ) : (
-                        <Link href="/studio" data-hotspot-id="HS_NAV_MEMORY_STUDIO" className={`${navLinkClass} ${(pathname === '/studio' || pathname?.startsWith('/add-memory')) ? activeNavLinkClass : ''}`}> 
-                          <Clapperboard className="mr-1.5 h-4 w-4 shrink-0" strokeWidth={2.5} /> <span className="hidden lg:inline">Memory&nbsp;</span>Studio 
+                        <Link href="/studio" data-hotspot-id="HS_NAV_MEMORY_STUDIO" className={`${navLinkClass} ${(pathname === '/studio' || pathname?.startsWith('/add-memory')) ? activeNavLinkClass : 'text-foreground/90'}`}> 
+                          <Clapperboard className="mr-1.5 h-4 w-4 text-amber-400 shrink-0" strokeWidth={2.5} /> <span className="hidden lg:inline">Memory&nbsp;</span>Studio 
                         </Link>
                       )}
                     </TooltipTrigger>

@@ -1,8 +1,9 @@
 'use server';
 
 import { setSessionCookie, deleteSession } from "@/lib/session";
-import { adminAuth } from '@/lib/firebase-admin';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { evaluatePrelaunchAccess } from '@/lib/prelaunch';
+import { reconcileUserEntitlements } from '@/lib/giftEntitlementReconciler';
 
 export async function createSessionAction(
   idToken: string,
@@ -34,6 +35,14 @@ export async function createSessionAction(
     const sessionCookie = await adminAuth.createSessionCookie(idToken, { expiresIn });
     
     await setSessionCookie(sessionCookie, expiresIn);
+
+    // INVARIANT (MW-467): Self-heal gifted/pass entitlements on session sync if an Auth trigger ever raced registration.
+    try {
+      await reconcileUserEntitlements(adminDb, decoded.uid, decoded.email || null);
+    } catch (reconcileErr) {
+      console.warn('[createSessionAction] Non-blocking entitlement reconciliation notice:', reconcileErr);
+    }
+
     return { success: true, message: 'Session created successfully.' };
 
   } catch (error: any) {

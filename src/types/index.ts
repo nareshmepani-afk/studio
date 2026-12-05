@@ -312,14 +312,17 @@ export interface UserAccount {
   freePassActivatedDate?: string;
   paidPassExpiryDate?: string;
   directorPassStatus?: 'no_pass_initiated' | 'free_host_pass_active' | 'paid_host_pass_active' | 'free_host_pass_expired' | 'paid_host_pass_expired';
+  hostPassStatus?: 'no_pass_initiated' | 'free_host_pass_active' | 'paid_host_pass_active' | 'free_host_pass_expired' | 'paid_host_pass_expired';
   freeDirectorPassActivatedDate?: string;
-  paidDirectorPassExpiryDate?: string;
+  paidDirectorPassExpiryDate?: string | null;
   storageUsedBytes?: number;
   storageQuota?: StorageQuota;
   vaultQuotaGb?: number;
   flaggedPrompts?: string[];
   isPremium?: boolean;
   membershipTier?: 'sandbox' | 'director_complimentary' | 'director_pass' | 'director_monthly' | 'generational_vault';
+  giftRedeemedCode?: string;
+  giftGiverName?: string;
   stripeCustomerId?: string;
   stripeSubscriptionId?: string;
   stripeSessionId?: string;

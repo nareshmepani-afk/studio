@@ -41,6 +41,7 @@
   3. `/register` & `/login` pre-fill editable Name/Email (guarded by `TouchedRef`) and render `AUTH_CLAIMING_VOUCHER_BADGE`.
   4. `useAuth` auto-calls `/api/gift/redeem` after `createSessionAction` and routes directly to `/studio?claimed=heirloom`.
 - **New Registration Host Pass Seed (`MW-451`):** `useAuth.tsx` seeds `directorPassStatus: 'free_host_pass_active'` on registration so invited testers do not hit `DirectorialUpsellDialog` in Part I Act III.
+- **Transactional Auth Trigger & Gifted Plan Parity (`MW-467`):** `functions/src/index.ts` (`createUserProfile`) MUST run inside `db.runTransaction` with `{ merge: true }` and never overwrite existing `users/{uid}` fields (`membershipTier`, `directorPassStatus`, `role`, `vaultQuotaGb`, `giftRedeemedCode`). `createSessionAction` self-heals via `reconcileUserEntitlements`, and `/pricing` maps `'director_pass'`/`'director_monthly'` -> `'director'` and `'free_host_pass_active'` -> `'complimentary'`.
 
 ---
 

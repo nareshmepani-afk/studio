@@ -134,24 +134,135 @@ const FAQS = [
   },
 ];
 
+export interface PricingAccountSnapshot {
+  membershipTier?: string | null;
+  directorPassStatus?: string | null;
+  hostPassStatus?: string | null;
+  giftRedeemedCode?: string | null;
+  giftGiverName?: string | null;
+  vaultQuotaGb?: number | null;
+}
+
+export interface ResolvedPricingAccountState {
+  activeTierId: PricingTierItem['id'] | null;
+  activeTierName: string | null;
+  isGifted: boolean;
+  giftRedeemedCode: string | null;
+  giftGiverName: string | null;
+  vaultQuotaGb: number | null;
+}
+
+// INVARIANT (MW-467): Deterministically map all Firestore membershipTier & pass status variants
+// ('generational_vault', 'director_pass', 'director_monthly', 'free_host_pass_active', and redeemed voucher codes)
+// onto canonical PRICING_TIERS IDs so gifted and active plans always highlight accurately on /pricing.
+export function resolvePricingAccountState(
+  snapshot?: PricingAccountSnapshot | null
+): ResolvedPricingAccountState {
+  if (!snapshot) {
+    return {
+      activeTierId: null,
+      activeTierName: null,
+      isGifted: false,
+      giftRedeemedCode: null,
+      giftGiverName: null,
+      vaultQuotaGb: null,
+    };
+  }
+
+  const rawTier = typeof snapshot.membershipTier === 'string' ? snapshot.membershipTier.trim() : '';
+  const passStatus =
+    (typeof snapshot.directorPassStatus === 'string' && snapshot.directorPassStatus.trim()) ||
+    (typeof snapshot.hostPassStatus === 'string' && snapshot.hostPassStatus.trim()) ||
+    '';
+  const giftCode =
+    typeof snapshot.giftRedeemedCode === 'string' && snapshot.giftRedeemedCode.trim()
+      ? snapshot.giftRedeemedCode.trim()
+      : null;
+  const giverName =
+    typeof snapshot.giftGiverName === 'string' && snapshot.giftGiverName.trim()
+      ? snapshot.giftGiverName.trim()
+      : null;
+  const quotaGb =
+    typeof snapshot.vaultQuotaGb === 'number' && snapshot.vaultQuotaGb > 0
+      ? snapshot.vaultQuotaGb
+      : null;
+
+  let activeTierId: PricingTierItem['id'] | null = null;
+
+  if (
+    rawTier === 'generational_vault' ||
+    giftCode?.startsWith('MW-VAULT-') ||
+    (quotaGb !== null && quotaGb >= 100)
+  ) {
+    activeTierId = 'generational_vault';
+  } else if (
+    rawTier === 'director_pass' ||
+    rawTier === 'director_monthly' ||
+    rawTier === 'director' ||
+    passStatus === 'paid_host_pass_active' ||
+    Boolean(giftCode)
+  ) {
+    activeTierId = 'director';
+  } else if (
+    rawTier === 'director_complimentary' ||
+    passStatus === 'free_host_pass_active'
+  ) {
+    activeTierId = 'complimentary';
+  } else if (rawTier === 'sandbox' || rawTier === 'free') {
+    activeTierId = 'sandbox';
+  }
+
+  const matchedTier = activeTierId ? PRICING_TIERS.find((t) => t.id === activeTierId) : null;
+
+  return {
+    activeTierId,
+    activeTierName: matchedTier?.name || null,
+    isGifted: Boolean(giftCode),
+    giftRedeemedCode: giftCode,
+    giftGiverName: giverName,
+    vaultQuotaGb: quotaGb ?? (activeTierId === 'generational_vault' ? 100 : activeTierId === 'director' ? 15 : null),
+  };
+}
+
 export function PricingContent() {
   const { user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [loadingTier, setLoadingTier] = useState<string | null>(null);
-  const [activeMembershipTier, setActiveMembershipTier] = useState<string | null>(null);
+  const [liveProfile, setLiveProfile] = useState<PricingAccountSnapshot | null>(null);
 
   useEffect(() => {
     if (!user?.uid || !db) {
-      setActiveMembershipTier(null);
+      setLiveProfile(null);
       return;
     }
-    const unsub = onSnapshot(doc(db, 'users', user.uid), (snap) => {
-      const data = snap.data();
-      setActiveMembershipTier(typeof data?.membershipTier === 'string' ? data.membershipTier : null);
-    });
+    const unsub = onSnapshot(
+      doc(db, 'users', user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setLiveProfile(snap.data() as PricingAccountSnapshot);
+        }
+      },
+      (err) => {
+        console.warn('[PricingContent] Live user profile listener notice:', err);
+      }
+    );
     return () => unsub();
   }, [user?.uid]);
+
+  const accountState = resolvePricingAccountState(
+    user
+      ? {
+          membershipTier: user.membershipTier ?? null,
+          directorPassStatus: user.directorPassStatus ?? null,
+          hostPassStatus: user.hostPassStatus ?? null,
+          giftRedeemedCode: user.giftRedeemedCode ?? null,
+          giftGiverName: user.giftGiverName ?? null,
+          vaultQuotaGb: user.vaultQuotaGb ?? null,
+          ...(liveProfile || {}),
+        }
+      : null
+  );
 
   useEffect(() => {
     if (searchParams.get('checkout') === 'cancelled') {
@@ -228,33 +339,94 @@ export function PricingContent() {
             </motion.div>
           </div>
 
+          {user && accountState.activeTierId && (
+            <div
+              data-testid="pricing-active-plan-banner"
+              className="mb-12 max-w-4xl mx-auto rounded-2xl bg-emerald-950/30 border border-emerald-500/40 p-5 sm:p-6 shadow-[0_0_30px_-5px_rgba(16,185,129,0.2)] flex flex-col sm:flex-row items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5 text-center sm:text-left">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-mono font-semibold uppercase tracking-wider">
+                  {accountState.isGifted ? (
+                    <>
+                      <Gift className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Gifted Plan Active</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>Current Active Plan</span>
+                    </>
+                  )}
+                </div>
+                <h2 className="font-serif text-xl sm:text-2xl font-medium text-white">
+                  {accountState.isGifted
+                    ? `You have been gifted the ${accountState.activeTierName}`
+                    : `You are currently on the ${accountState.activeTierName}`}
+                  {accountState.vaultQuotaGb ? ` (${accountState.vaultQuotaGb} GB Cloud Vault)` : ''}
+                </h2>
+                {accountState.isGifted && (
+                  <p className="text-xs sm:text-sm text-emerald-200/80">
+                    {accountState.giftGiverName
+                      ? `Commissioned by ${accountState.giftGiverName}`
+                      : 'Heirloom gift pass redeemed and active on your account'}
+                    {accountState.giftRedeemedCode ? ` • Voucher ${accountState.giftRedeemedCode}` : ''}
+                  </p>
+                )}
+              </div>
+              <Button
+                asChild
+                className="w-full sm:w-auto shrink-0 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl px-5 py-3 shadow-lg shadow-emerald-500/20"
+              >
+                <Link href="/studio" className="flex items-center justify-center gap-2">
+                  <span>Enter Memory Studio</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </Link>
+              </Button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-24">
             {PRICING_TIERS.map((tier, index) => {
               const isCheckout = tier.isCheckoutAction;
               const isLoading = loadingTier === tier.id;
+              const isActiveTier = Boolean(user && accountState.activeTierId === tier.id);
+              const showDefaultFeatured = Boolean(tier.isFeatured && !accountState.activeTierId);
+              const isIncludedInActiveVault = Boolean(
+                user && accountState.activeTierId === 'generational_vault' && tier.id === 'director'
+              );
 
               return (
                 <motion.div
                   key={tier.name}
+                  data-testid={`pricing-tier-card-${tier.id}`}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.5, delay: index * 0.1 }}
                   className={`relative flex flex-col rounded-2xl p-8 backdrop-blur-sm bg-neutral-900/50 border transition-all ${
-                    tier.isFeatured
-                      ? 'border-amber-500/50 shadow-[0_0_30px_-5px_rgba(245,158,11,0.15)] scale-100 xl:scale-105 z-10'
-                      : 'border-white/10'
+                    isActiveTier
+                      ? 'border-emerald-500/70 bg-emerald-950/15 shadow-[0_0_35px_-5px_rgba(16,185,129,0.3)] ring-1 ring-emerald-500/40 scale-100 xl:scale-105 z-10'
+                      : showDefaultFeatured
+                        ? 'border-amber-500/50 shadow-[0_0_30px_-5px_rgba(245,158,11,0.15)] scale-100 xl:scale-105 z-10'
+                        : 'border-white/10'
                   }`}
                 >
-                  {activeMembershipTier === tier.id ? (
-                    <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold bg-emerald-500 text-black shadow-lg">
-                      <Sparkles className="inline-block w-3 h-3 mr-1 mb-0.5" />
-                      Active Plan
+                  {isActiveTier ? (
+                    <div
+                      data-testid={`active-plan-badge-${tier.id}`}
+                      className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-3.5 py-1 text-xs font-bold bg-emerald-500 text-black shadow-lg shadow-emerald-500/30"
+                    >
+                      {accountState.isGifted ? (
+                        <Gift className="inline-block w-3.5 h-3.5 mr-1 mb-0.5" />
+                      ) : (
+                        <Sparkles className="inline-block w-3.5 h-3.5 mr-1 mb-0.5" />
+                      )}
+                      {accountState.isGifted ? 'Gifted • Active Plan' : 'Active Plan'}
                     </div>
-                  ) : tier.badge ? (
-                    <div className={`absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-xs font-semibold ${
-                      tier.isFeatured ? 'bg-amber-500 text-black' : 'bg-neutral-800 text-neutral-300 border border-white/10'
+                  ) : tier.badge && (!tier.isFeatured || showDefaultFeatured) ? (
+                    <div className={`absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${
+                      showDefaultFeatured ? 'bg-amber-500 text-black' : 'bg-neutral-800 text-neutral-300 border border-white/10'
                     }`}>
-                      {tier.isFeatured && <Sparkles className="inline-block w-3 h-3 mr-1 mb-0.5" />}
+                      {showDefaultFeatured && <Sparkles className="inline-block w-3 h-3 mr-1 mb-0.5" />}
                       {tier.badge}
                     </div>
                   ) : null}
@@ -275,7 +447,25 @@ export function PricingContent() {
                   </ul>
                   
                   <div className="mt-auto">
-                    {isCheckout ? (
+                    {isActiveTier ? (
+                      <Button
+                        asChild
+                        className="w-full mb-3 bg-emerald-500 hover:bg-emerald-400 text-black font-semibold shadow-[0_0_15px_rgba(16,185,129,0.25)]"
+                      >
+                        <Link href="/studio">
+                          <span>{accountState.isGifted ? 'Gifted Plan — Enter Studio' : 'Active Plan — Enter Studio'}</span>
+                          <ArrowRight className="w-4 h-4 ml-1.5" />
+                        </Link>
+                      </Button>
+                    ) : isIncludedInActiveVault ? (
+                      <Button
+                        asChild
+                        variant="outline"
+                        className="w-full mb-3 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/10"
+                      >
+                        <Link href="/studio">Included in Your Vault</Link>
+                      </Button>
+                    ) : isCheckout ? (
                       <Button
                         type="button"
                         onClick={() => handleCheckout(tier.id as 'director' | 'generational_vault')}
@@ -298,9 +488,9 @@ export function PricingContent() {
                     ) : (
                       <Button
                         asChild
-                        variant={tier.isFeatured ? 'default' : tier.ctaVariant}
+                        variant={showDefaultFeatured ? 'default' : tier.ctaVariant}
                         className={`w-full mb-3 ${
-                          tier.isFeatured ? 'bg-amber-500 hover:bg-amber-400 text-black font-semibold' : ''
+                          showDefaultFeatured ? 'bg-amber-500 hover:bg-amber-400 text-black font-semibold' : ''
                         }`}
                       >
                         <Link href={user ? '/studio' : tier.href}>

@@ -99,17 +99,28 @@ export async function POST(req: NextRequest) {
 
       const nowString = new Date().toISOString();
 
-      transaction.update(userRef, {
-        directorPassStatus: 'paid_host_pass_active',
-        membershipTier: voucher.tier === 'generational_vault'
+      // INVARIANT (MW-467): Always promote non-vault gift redemptions to 'director_pass' unless already 'generational_vault',
+      // and stamp uid + role='Director' via merge so Navbar & /pricing always recognise gifted accounts.
+      const resolvedMembershipTier =
+        voucher.tier === 'generational_vault' || userData.membershipTier === 'generational_vault'
           ? 'generational_vault'
-          : (userData.membershipTier || 'director_pass'),
+          : 'director_pass';
+      const resolvedDisplayName = recipientDisplayName || voucher.recipientName || null;
+
+      transaction.update(userRef, {
+        uid: session.uid,
+        role: userData.role || 'Director',
+        subscriptionStatus: 'active',
+        ...(resolvedDisplayName && !userData.displayName ? { displayName: resolvedDisplayName } : {}),
+        directorPassStatus: 'paid_host_pass_active',
+        membershipTier: resolvedMembershipTier,
         vaultQuotaGb: targetQuotaGb,
         storageQuota: {
           used: currentStorageUsed,
           total: newStorageTotal,
         },
-        paidDirectorPassExpiryDate: voucher.tier === 'generational_vault' ? null : paidDirectorPassExpiryDate,
+        paidDirectorPassExpiryDate:
+          resolvedMembershipTier === 'generational_vault' ? null : paidDirectorPassExpiryDate,
         giftRedeemedCode: voucher.code,
         giftGiverName: voucher.giverName,
         updatedAt: nowString,
