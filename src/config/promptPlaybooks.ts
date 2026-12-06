@@ -5,6 +5,8 @@
  * and rendered inside the Staging-only `BugTriageConsole` Prompt Playbooks drawer.
  */
 
+import { STAGING_APP_URL } from './environment';
+
 export type PromptPlaybookId =
   | 'bug-intake-prod'
   | 'surgical-fix-regression-lock'
@@ -65,7 +67,7 @@ ${HARD_HOLDS_LINE}`,
 Requirements:
 1. Run \`npm.cmd run bug:radar -- <target>\` and check docs/HOT_INVARIANTS.md before editing.
 2. Add an inline \`// INVARIANT ({{planeOrReportId}}): ...\` comment at the edited line and a \`regression {{planeOrReportId}}\` Vitest test asserting real DOM/behaviour bounds.
-3. Run targeted Vitest, then \`npm.cmd run ship:dev\` until https://dev.memoryweaver.studio/api/version matches the pushed SHA, and mark {{reportId}} FIXED_ON_DEV via \`qa:bugs\`.
+3. Run targeted Vitest, then \`npm.cmd run ship:dev\` until ${STAGING_APP_URL}/api/version matches the pushed SHA, and mark {{reportId}} FIXED_ON_DEV via \`qa:bugs\`.
 ${HARD_HOLDS_LINE}`,
   },
   {
@@ -75,7 +77,7 @@ ${HARD_HOLDS_LINE}`,
     modelHeader: 'Model: [Gemini 4 Hydrogen — High] | Operational Mode: [Use Fast]',
     operationalMode: '[Use Fast]',
     purpose: 'Verify prod:preflight, qa:bugs, qa:controls, and origin/master..origin/dev diff before fast-forwarding to Production.',
-    template: `Model: [Gemini 4 Hydrogen — High] | Operational Mode: [Use Fast] — {{planeOrReportId}} is VERIFIED (PASS) on https://dev.memoryweaver.studio{{path}}. Run a quiet pre-cutover check (\`npm.cmd run prod:preflight\`, \`qa:bugs\`, \`qa:controls\`, and \`git diff --stat origin/master..origin/dev\`; 0 browser subagent launches, 0 full-doc reads, <=20 lines output) and prepare the dev -> master fast-forward cutover for memory-weaver-8rk9t.
+    template: `Model: [Gemini 4 Hydrogen — High] | Operational Mode: [Use Fast] — {{planeOrReportId}} is VERIFIED (PASS) on ${STAGING_APP_URL}{{path}}. Run a quiet pre-cutover check (\`npm.cmd run prod:preflight\`, \`qa:bugs\`, \`qa:controls\`, and \`git diff --stat origin/master..origin/dev\`; 0 browser subagent launches, 0 full-doc reads, <=20 lines output) and prepare the dev -> master fast-forward cutover for memory-weaver-8rk9t.
 
 Challenge our cutover assumptions as an equal partner—flagging any rule/index/secret/project-switch edge cases or simpler steps before pushing master.
 ${HARD_HOLDS_LINE}`,

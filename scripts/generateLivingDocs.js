@@ -140,16 +140,27 @@ try {
   const playbooksTsPath = path.resolve(__dirname, '../src/config/promptPlaybooks.ts');
   if (fs.existsSync(playbooksTsPath)) {
     const ts = require('typescript');
-    const playbooksSource = fs.readFileSync(playbooksTsPath, 'utf8');
-    const transpiled = ts.transpileModule(playbooksSource, {
-      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    });
-    const mod = { exports: {} };
-    const loader = new Function('exports', 'module', transpiled.outputText);
-    loader(mod.exports, mod);
-    if (typeof mod.exports.compilePromptTemplatesMarkdown === 'function') {
+    const loadTsModule = (absPath) => {
+      const source = fs.readFileSync(absPath, 'utf8');
+      const transpiled = ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+      });
+      const mod = { exports: {} };
+      const localRequire = (specifier) => {
+        if (specifier.startsWith('.')) {
+          const resolved = path.resolve(path.dirname(absPath), `${specifier}.ts`);
+          if (fs.existsSync(resolved)) return loadTsModule(resolved);
+        }
+        return require(specifier);
+      };
+      const loader = new Function('exports', 'module', 'require', transpiled.outputText);
+      loader(mod.exports, mod, localRequire);
+      return mod.exports;
+    };
+    const playbooksMod = loadTsModule(playbooksTsPath);
+    if (typeof playbooksMod.compilePromptTemplatesMarkdown === 'function') {
       const promptTemplatesPath = path.join(docsDir, 'PROMPT_TEMPLATES.md');
-      fs.writeFileSync(promptTemplatesPath, mod.exports.compilePromptTemplatesMarkdown(), 'utf8');
+      fs.writeFileSync(promptTemplatesPath, playbooksMod.compilePromptTemplatesMarkdown(), 'utf8');
       console.log('PROMPT PLAYBOOKS COMPILED // docs/PROMPT_TEMPLATES.md IN LOCKSTEP WITH SSOT');
     }
   }
