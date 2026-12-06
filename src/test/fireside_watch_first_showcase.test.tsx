@@ -613,7 +613,7 @@ describe('Fireside Watch-First Movie Stage, Origin-Aware Continuity Shield & Pha
         durationSeconds={60}
       />
     );
-    expect(container.textContent).toContain('01:00');
+    expect(document.body.textContent).toContain('01:00');
 
     rerender(
       <FiresideCinemaLightbox
@@ -625,13 +625,36 @@ describe('Fireside Watch-First Movie Stage, Origin-Aware Continuity Shield & Pha
         durationSeconds={0}
       />
     );
-    expect(container.textContent).not.toContain('01:00');
-    expect(container.textContent).toContain('No recorded audio or video take was found');
+    expect(document.body.textContent).not.toContain('01:00');
+    expect(document.body.textContent).toContain('No recorded audio or video take was found');
 
     // Tapping Play with null mediaUrl must NOT flip button into phantom Pause state
     const footerPlayBtn = screen.getByLabelText('Play');
     fireEvent.click(footerPlayBtn);
     expect(screen.queryByLabelText('Pause')).toBeNull();
     expect(screen.getByLabelText('Play')).toBeInTheDocument();
+  });
+
+  it('7. regression MW-472: portals FiresideCinemaLightbox to document.body outside StudioLayout z-10 stacking context', () => {
+    const { container } = render(
+      <div className="relative z-10" data-testid="studio-layout-z10-wrapper">
+        <FiresideCinemaLightbox
+          isOpen={true}
+          onClose={vi.fn()}
+          sceneTitle="A Child of Two Worlds"
+          mediaUrl="https://example.com/take.mp4"
+          mediaMode="video"
+          durationSeconds={60}
+        />
+      </div>
+    );
+
+    const z10Wrapper = container.querySelector('[data-testid="studio-layout-z10-wrapper"]');
+    const dialog = screen.getByRole('dialog', { name: /Cinema preview: A Child of Two Worlds/i });
+
+    expect(z10Wrapper).not.toBeNull();
+    expect(z10Wrapper?.contains(dialog)).toBe(false);
+    expect(dialog.parentElement).toBe(document.body);
+    expect(dialog.className).toContain('z-[100]');
   });
 });

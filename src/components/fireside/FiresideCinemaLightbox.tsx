@@ -19,6 +19,7 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import {
   X,
   Play,
@@ -336,7 +337,8 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
       ? durationSeconds
       : 0;
 
-  return (
+  // INVARIANT (MW-472): Portal to document.body so FiresideCinemaLightbox escapes StudioLayout's z-10 stacking context and paints above Navbar (z-50).
+  const lightboxNode = (
     <div
       role="dialog"
       aria-modal="true"
@@ -379,7 +381,7 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
       </header>
 
       {/* Main 2.39:1 Widescreen Cinema Stage */}
-      <main className="w-full max-w-6xl mx-auto flex-1 flex items-center justify-center my-4 overflow-hidden relative">
+      <main className="w-full max-w-6xl mx-auto flex-1 min-h-0 flex items-center justify-center my-4 overflow-hidden relative">
         <div
           ref={containerRef}
           data-testid="HS_FIRESIDE_LIGHTBOX_STAGE"
@@ -823,6 +825,8 @@ export const FiresideCinemaLightbox: React.FC<FiresideCinemaLightboxProps> = ({
       )}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(lightboxNode, document.body) : lightboxNode;
 };
 
 export default FiresideCinemaLightbox;

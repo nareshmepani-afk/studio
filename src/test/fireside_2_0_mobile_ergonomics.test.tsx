@@ -278,7 +278,7 @@ describe('Fireside 2.0 Mobile Ergonomics, 5-Act Swipe, In-App Cinema & Entitleme
         />
       );
 
-      const video = container.querySelector('video');
+      const video = document.body.querySelector('video');
       expect(video?.getAttribute('poster')).toBe('https://storage.googleapis.com/test/poster.jpg');
       expect(screen.getByTestId('HS_FIRESIDE_LIGHTBOX_DISCARD_BTN').textContent).toBe('Discard Take');
       unmount();
