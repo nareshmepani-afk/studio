@@ -7,8 +7,10 @@ import {
   ClipboardList,
   Copy,
   Rocket,
+  BookOpenCheck,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { isProductionProject } from '@/config/environment';
 import {
   deriveBugCardPresentation,
   type BugReportRecord,
@@ -16,6 +18,7 @@ import {
 } from '@/lib/bugReports';
 import { formatCheckResultsMarkdownLines } from '@/types/adminVerification';
 import { PlaneTicketDrawer } from './PlaneTicketDrawer';
+import { PromptPlaybooksDrawer } from './PromptPlaybooksDrawer';
 import {
   AdminBugSignOffCard,
   type BugCardPatchPayload,
@@ -23,7 +26,14 @@ import {
 
 type QueueFilter = 'ACTION_QUEUE' | 'ALL' | BugReportStatus;
 
-export function BugTriageConsole() {
+export function BugTriageConsole({
+  isLiveProduction,
+}: {
+  isLiveProduction?: boolean;
+} = {}) {
+  const resolvedIsLiveProduction =
+    isLiveProduction ??
+    isProductionProject(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || null);
   const [reports, setReports] = useState<BugReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [liveCommitSha, setLiveCommitSha] = useState<string>('');
@@ -34,6 +44,7 @@ export function BugTriageConsole() {
   const [highlightUserId, setHighlightUserId] = useState<string>('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [activePlaneKey, setActivePlaneKey] = useState<string | null>(null);
+  const [playbooksOpen, setPlaybooksOpen] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -374,6 +385,18 @@ export function BugTriageConsole() {
               <span>Copy Queue Report</span>
             </button>
 
+            {!resolvedIsLiveProduction && (
+              <button
+                type="button"
+                data-testid="OPEN_PROMPT_PLAYBOOKS_BTN"
+                onClick={() => setPlaybooksOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/40 transition cursor-pointer"
+              >
+                <BookOpenCheck className="h-3.5 w-3.5" />
+                <span>Prompt Playbooks</span>
+              </button>
+            )}
+
             <a
               href="/admin/qa"
               target="_blank"
@@ -524,6 +547,13 @@ export function BugTriageConsole() {
       <PlaneTicketDrawer
         issueKey={activePlaneKey}
         onClose={() => setActivePlaneKey(null)}
+      />
+
+      <PromptPlaybooksDrawer
+        isOpen={playbooksOpen}
+        onClose={() => setPlaybooksOpen(false)}
+        reports={reports}
+        isLiveProduction={resolvedIsLiveProduction}
       />
     </div>
   );

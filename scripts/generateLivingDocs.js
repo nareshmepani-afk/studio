@@ -136,6 +136,24 @@ try {
     console.log('QA INTERACTIVE SUITE EMBEDDED // /admin/qa IN LOCKSTEP WITH QA CHECKLIST');
   }
 
+  // Compile Canonical Prompt Playbooks SSOT -> docs/PROMPT_TEMPLATES.md
+  const playbooksTsPath = path.resolve(__dirname, '../src/config/promptPlaybooks.ts');
+  if (fs.existsSync(playbooksTsPath)) {
+    const ts = require('typescript');
+    const playbooksSource = fs.readFileSync(playbooksTsPath, 'utf8');
+    const transpiled = ts.transpileModule(playbooksSource, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    });
+    const mod = { exports: {} };
+    const loader = new Function('exports', 'module', transpiled.outputText);
+    loader(mod.exports, mod);
+    if (typeof mod.exports.compilePromptTemplatesMarkdown === 'function') {
+      const promptTemplatesPath = path.join(docsDir, 'PROMPT_TEMPLATES.md');
+      fs.writeFileSync(promptTemplatesPath, mod.exports.compilePromptTemplatesMarkdown(), 'utf8');
+      console.log('PROMPT PLAYBOOKS COMPILED // docs/PROMPT_TEMPLATES.md IN LOCKSTEP WITH SSOT');
+    }
+  }
+
 
 
   // Alignment requirement console log

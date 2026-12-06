@@ -758,7 +758,7 @@ export default function AdminDashboardContent() {
                   <FounderDecisionForm />
                 )
               )}
-              {activeSuite === 'bugs' && <BugTriageConsole />}
+              {activeSuite === 'bugs' && <BugTriageConsole isLiveProduction={isLiveProduction} />}
             </div>
 
           </main>
