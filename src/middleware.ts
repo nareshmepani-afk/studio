@@ -225,6 +225,7 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith('/api/webhooks/') ||
       pathname.startsWith('/api/gift/') ||
       pathname.startsWith('/api/telemetry') ||
+      pathname.startsWith('/api/bugs/') ||
       pathname === '/robots.txt' ||
       pathname === '/sitemap.xml' ||
       pathname === '/favicon.ico' ||

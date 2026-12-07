@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -166,5 +168,11 @@ describe('MW-475 Foldable Routing & bug_1796646717473_2zg6br Stateless Bug API',
       expect.objectContaining({ method: 'POST' })
     );
     await waitFor(() => expect(onCloseMock).toHaveBeenCalled());
+
+    const middlewareSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/middleware.ts'),
+      'utf8'
+    );
+    expect(middlewareSrc).toContain("pathname.startsWith('/api/bugs/')");
   });
 });
