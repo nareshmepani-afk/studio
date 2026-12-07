@@ -851,7 +851,8 @@ export function AdminBugSignOffCard({
               className="mt-3 p-4 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3"
             >
               <div className="text-[11px] text-slate-400 font-mono">
-                Reporter: {r.userEmail} ({r.userId}) • Version: {r.appVersion} • Logged:{' '}
+                Reporter: {r.userEmail} ({r.userId}) • Version: {r.appVersion}
+                {r.viewport ? ` • Viewport: ${r.viewport}` : ''} • Logged:{' '}
                 {r.createdAtIso}
               </div>
 

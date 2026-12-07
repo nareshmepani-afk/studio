@@ -13,6 +13,7 @@ export interface BugReportPayload {
     userId: string;
     userEmail: string;
     userAgent: string;
+    viewport?: string;
     path: string;
     timestamp: string;
     version: string;
@@ -58,6 +59,9 @@ export async function submitBugReport(
     path: diagnostics.path || '/',
     appVersion: diagnostics.version || APP_VERSION,
     userAgent: (diagnostics.userAgent || '').slice(0, 500),
+    viewport: typeof diagnostics.viewport === 'string' && diagnostics.viewport.trim()
+      ? diagnostics.viewport.trim().slice(0, 120)
+      : null,
     description: trimmedDescription,
     status: 'OPEN',
     createdAt: now,
@@ -99,6 +103,7 @@ export async function submitBugReport(
     const safePath = escapeHtml(record.path);
     const safeVersion = escapeHtml(record.appVersion);
     const safeTimestamp = escapeHtml(record.createdAtIso);
+    const safeViewport = escapeHtml(record.viewport || 'unknown');
     const safeUa = escapeHtml(record.userAgent);
 
     const alertContentHtml = `
@@ -144,6 +149,10 @@ export async function submitBugReport(
             <tr style="border-bottom: 1px solid #18181b;">
               <td class="mw-text-muted" bgcolor="#000000" style="padding: 10px 14px; color: #71717a; font-weight: 700;">Timestamp</td>
               <td class="mw-text-white" bgcolor="#000000" style="padding: 10px 14px; color: #e4e4e7; font-family: monospace;">${safeTimestamp}</td>
+            </tr>
+            <tr>
+              <td class="mw-text-muted" bgcolor="#000000" style="padding: 10px 14px; color: #71717a; font-weight: 700;">Viewport</td>
+              <td class="mw-text-gold" bgcolor="#000000" style="padding: 10px 14px; color: #fbbf24; font-family: monospace;">${safeViewport}</td>
             </tr>
             <tr>
               <td class="mw-text-muted" bgcolor="#000000" style="padding: 10px 14px; color: #71717a; font-weight: 700; vertical-align: top;">User Agent</td>

@@ -29,7 +29,8 @@ export interface LoadPlaneEnvOptions {
 
 const DEFAULT_WORKSPACE_SLUG = 'memory-weaver-studio';
 const DEFAULT_PROJECT_ID = 'ef45f4c8-ea7e-490d-8282-e959e484ae07';
-const PLANE_SOCKET_TIMEOUT_MS = 6000;
+// INVARIANT (Plane timeout resilience): 15s socket timeout accommodates Plane Cloud 4s–12s /work-items/ & POST /issues/ latency without aborting healthy requests.
+const PLANE_SOCKET_TIMEOUT_MS = 15000;
 const STATES_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 interface CachedStatesEntry {
@@ -87,7 +88,32 @@ export function loadPlaneEnv(options: LoadPlaneEnvOptions = {}): PlaneConfig | n
  * Executes a Plane.so REST API request using Node's native `https` module
  * with a strict 6000ms socket timeout (Rule 4 compliant on Windows + Node.js Cloud Run).
  */
-export function planeHttpsRequest(
+export async function planeHttpsRequest(
+  cfg: PlaneConfig,
+  method: 'GET' | 'POST' | 'PATCH',
+  apiPath: string,
+  bodyObj?: Record<string, unknown>,
+  timeoutMs: number = PLANE_SOCKET_TIMEOUT_MS
+): Promise<{ status: number; data: any }> {
+  const maxAttempts = method === 'GET' || method === 'PATCH' ? 2 : 1;
+  let lastErr: unknown;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await executePlaneHttpsOnce(cfg, method, apiPath, bodyObj, timeoutMs);
+    } catch (err: any) {
+      lastErr = err;
+      const isTimeout = typeof err?.message === 'string' && err.message.includes('timed out');
+      if (!isTimeout || attempt >= maxAttempts) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  throw lastErr;
+}
+
+function executePlaneHttpsOnce(
   cfg: PlaneConfig,
   method: 'GET' | 'POST' | 'PATCH',
   apiPath: string,

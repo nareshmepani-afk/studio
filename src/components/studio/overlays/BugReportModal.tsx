@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Bug, ChevronDown, ChevronUp, Loader2, Send } from 'lucide-react';
 import { APP_VERSION } from '@/config/version';
+import { formatViewportTelemetry } from '@/hooks/useFoldableCanvas';
 
 interface BugReportModalProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export function BugReportModal({ isOpen, onClose, user }: BugReportModalProps) {
     userId: string;
     userEmail: string;
     userAgent: string;
+    viewport: string;
     path: string;
     timestamp: string;
     version: string;
@@ -49,6 +51,7 @@ export function BugReportModal({ isOpen, onClose, user }: BugReportModalProps) {
         userId: user?.uid || 'guest_preview',
         userEmail: user?.email || 'unauthenticated',
         userAgent: navigator.userAgent,
+        viewport: formatViewportTelemetry(),
         path: window.location.pathname + window.location.search,
         timestamp: new Date().toISOString(),
         version: APP_VERSION
@@ -76,6 +79,7 @@ export function BugReportModal({ isOpen, onClose, user }: BugReportModalProps) {
               userId: user?.uid || 'guest_preview',
               userEmail: user?.email || 'unauthenticated',
               userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+              viewport: formatViewportTelemetry(),
               path: typeof window !== 'undefined' ? window.location.pathname + window.location.search : '',
               timestamp: new Date().toISOString(),
               version: APP_VERSION
@@ -165,8 +169,9 @@ export function BugReportModal({ isOpen, onClose, user }: BugReportModalProps) {
                   <p><span className="text-amber-500">traceId:</span> "{diagnosticsPayload.traceId}"</p>
                   <p><span className="text-amber-500">userId:</span> "{diagnosticsPayload.userId}"</p>
                   <p><span className="text-amber-500">userEmail:</span> "{diagnosticsPayload.userEmail}"</p>
-                  <p><span className="text-amber-500">path:</span> "{diagnosticsPayload.path}"</p>
-                  <p><span className="text-amber-500">version:</span> "{diagnosticsPayload.version}"</p>
+                  <p><span className="text-amber-500">path:</span> &quot;{diagnosticsPayload.path}&quot;</p>
+                  <p><span className="text-amber-500">viewport:</span> &quot;{diagnosticsPayload.viewport}&quot;</p>
+                  <p><span className="text-amber-500">version:</span> &quot;{diagnosticsPayload.version}&quot;</p>
                 </div>
               )}
             </div>

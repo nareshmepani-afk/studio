@@ -296,44 +296,64 @@ export async function readBugReports(argv: string[] = process.argv.slice(2)) {
     if (!planeCfg) {
       throw new Error('PLANE_API_KEY is missing in environment or .env.local; cannot --sync-plane.');
     }
+    const targetReportId = readArgValue(argv, 'report-id') || readArgValue(argv, 'id');
 
-    const unsyncedOpen = reports.filter((r) => r.status === 'OPEN' && !r.planeIssueId);
-    for (const r of unsyncedOpen) {
-      const { title, description } = formatBugReportForPlane(r);
-      const planeKey = await createPlaneIssue(planeCfg, title, description);
-      await adminDb.collection('bug_reports').doc(r.reportId).set(
-        {
-          planeIssueId: planeKey,
-          status: 'TRIAGED',
-          updatedAt: Date.now(),
-          updatedBy: 'qa:bugs --sync-plane',
-        },
-        { merge: true }
-      );
-      console.log(`📌 Created Plane ticket ${planeKey} and marked ${r.reportId} -> TRIAGED`);
-      synced++;
+    // INVARIANT (Plane sync parity): Sync unlinked OPEN, TRIAGED, and FIXED_ON_DEV reports (not just OPEN) while preserving non-OPEN status and isolating transient Plane errors per item.
+    const unsyncedReports = reports.filter(
+      (r) =>
+        !r.planeIssueId &&
+        (r.status === 'OPEN' || r.status === 'TRIAGED' || r.status === 'FIXED_ON_DEV') &&
+        (!targetReportId || r.reportId === targetReportId)
+    );
+    for (const r of unsyncedReports) {
+      try {
+        const { title, description } = formatBugReportForPlane(r);
+        const planeKey = await createPlaneIssue(planeCfg, title, description);
+        const nextStatus = r.status === 'OPEN' ? 'TRIAGED' : r.status;
+        await adminDb.collection('bug_reports').doc(r.reportId).set(
+          {
+            planeIssueId: planeKey,
+            status: nextStatus,
+            updatedAt: Date.now(),
+            updatedBy: 'qa:bugs --sync-plane',
+          },
+          { merge: true }
+        );
+        console.log(`📌 Created Plane ticket ${planeKey} for ${r.reportId} (${nextStatus})`);
+        synced++;
+      } catch (err: any) {
+        console.warn(`⚠️ Skipped Plane create for ${r.reportId}: ${err?.message || err}`);
+      }
     }
 
     const verifiedToClose = reports.filter(
-      (r) => r.status === 'VERIFIED' && Boolean(r.planeIssueId) && !r.planeClosedAt
+      (r) =>
+        r.status === 'VERIFIED' &&
+        Boolean(r.planeIssueId) &&
+        !r.planeClosedAt &&
+        (!targetReportId || r.reportId === targetReportId)
     );
     for (const r of verifiedToClose) {
       if (!r.planeIssueId) continue;
-      await updatePlaneIssueState(planeCfg, r.planeIssueId, 'done');
-      await adminDb.collection('bug_reports').doc(r.reportId).set(
-        {
-          planeClosedAt: Date.now(),
-          updatedAt: Date.now(),
-          updatedBy: 'qa:bugs --sync-plane',
-        },
-        { merge: true }
-      );
-      console.log(`🏁 Marked Plane ticket ${r.planeIssueId} Done for VERIFIED report ${r.reportId}`);
-      closed++;
+      try {
+        await updatePlaneIssueState(planeCfg, r.planeIssueId, 'done');
+        await adminDb.collection('bug_reports').doc(r.reportId).set(
+          {
+            planeClosedAt: Date.now(),
+            updatedAt: Date.now(),
+            updatedBy: 'qa:bugs --sync-plane',
+          },
+          { merge: true }
+        );
+        console.log(`🏁 Marked Plane ticket ${r.planeIssueId} Done for VERIFIED report ${r.reportId}`);
+        closed++;
+      } catch (err: any) {
+        console.warn(`⚠️ Skipped Plane close for ${r.planeIssueId} (${r.reportId}): ${err?.message || err}`);
+      }
     }
 
-    if (unsyncedOpen.length === 0 && verifiedToClose.length === 0) {
-      console.log('✅ All OPEN reports have Plane tickets and all VERIFIED reports are closed in Plane.');
+    if (unsyncedReports.length === 0 && verifiedToClose.length === 0) {
+      console.log('✅ All active reports have Plane tickets and all VERIFIED reports are closed in Plane.');
     }
   }
 

@@ -16,6 +16,7 @@ export interface BugReportRecord {
   path: string;
   appVersion: string;
   userAgent: string;
+  viewport?: string | null;
   title?: string | null;
   description: string;
   testSteps?: string[];

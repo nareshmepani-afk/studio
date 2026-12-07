@@ -136,7 +136,16 @@ describe('MW-475 Foldable Routing & bug_1796646717473_2zg6br Stateless Bug API',
     );
   });
 
-  it('regression bug_1796646717473_2zg6br: BugReportModal submits via POST /api/bugs/report instead of Server Action', async () => {
+  it('regression bug_1796646717473_2zg6br: BugReportModal submits via POST /api/bugs/report with viewport telemetry instead of Server Action', async () => {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 673 });
+    Object.defineProperty(window, 'innerHeight', { writable: true, configurable: true, value: 748 });
+    Object.defineProperty(window, 'devicePixelRatio', { writable: true, configurable: true, value: 2 });
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn((q: string) => ({ matches: q === '(pointer: coarse)' })),
+    });
+
     const fetchMock = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -167,6 +176,8 @@ describe('MW-475 Foldable Routing & bug_1796646717473_2zg6br Stateless Bug API',
       '/api/bugs/report',
       expect.objectContaining({ method: 'POST' })
     );
+    const sentBody = JSON.parse((fetchMock.mock.calls[0] as any)[1].body);
+    expect(sentBody.diagnostics.viewport).toBe('673x748 @2x | touch | unfolded-foldable');
     await waitFor(() => expect(onCloseMock).toHaveBeenCalled());
 
     const middlewareSrc = fs.readFileSync(
