@@ -36,6 +36,7 @@ import { cn } from '@/lib/utils';
 import { Prompt } from '@/types';
 import StudioChapterContent from '../studio/StudioChapterContent';
 import { resolveSceneFromPromptId } from '@/lib/curriculum/masterStoryStructure';
+import { evaluateFoldableCanvas } from '@/hooks/useFoldableCanvas';
 
 export type PromptCardProps = {
   promptId: string;
@@ -91,12 +92,17 @@ export function PromptCard(props: PromptCardProps) {
     setMounted(true);
     const syncViewport = () => {
       if (typeof window !== 'undefined') {
-        setIsMobileScreen(window.innerWidth < 768);
+        // INVARIANT (MW-475): Sync PromptCard surface routing with height-guarded foldable canvas so unfolded foldables open Soundstage while portrait & landscape phones open Fireside.
+        setIsMobileScreen(!evaluateFoldableCanvas(window.innerWidth, window.innerHeight).isLargeScreen);
       }
     };
     syncViewport();
     window.addEventListener('resize', syncViewport);
-    return () => window.removeEventListener('resize', syncViewport);
+    window.addEventListener('orientationchange', syncViewport);
+    return () => {
+      window.removeEventListener('resize', syncViewport);
+      window.removeEventListener('orientationchange', syncViewport);
+    };
   }, []);
 
   // Option 4: JSDOM-safe IntersectionObserver lazy #t=0.5 video decoding (250px lookahead)
@@ -181,7 +187,8 @@ export function PromptCard(props: PromptCardProps) {
     : null;
 
   const isMobileViewport = () =>
-    typeof window !== 'undefined' && window.innerWidth < 768;
+    typeof window !== 'undefined' &&
+    !evaluateFoldableCanvas(window.innerWidth, window.innerHeight).isLargeScreen;
 
   const isInCinema = Boolean(isCompleted && status === 'published' && memoryId);
   const hasPlayableReel = Boolean(hasRecordedMedia || mediaUrl);

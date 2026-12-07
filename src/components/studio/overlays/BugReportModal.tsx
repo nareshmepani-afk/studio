@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Bug, ChevronDown, ChevronUp, Loader2, Send } from 'lucide-react';
-import { sendBugReportAction } from '@/actions/sendBugReportAction';
 import { APP_VERSION } from '@/config/version';
 
 interface BugReportModalProps {
@@ -66,20 +65,27 @@ export function BugReportModal({ isOpen, onClose, user }: BugReportModalProps) {
 
     startTransition(async () => {
       try {
-        const res = await sendBugReportAction({
-          description,
-          diagnostics: diagnosticsPayload || {
-            traceId: telemetryId || `mw_telemetry_${Math.random().toString(36).substring(2, 15)}`,
-            userId: user?.uid || 'guest_preview',
-            userEmail: user?.email || 'unauthenticated',
-            userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
-            path: typeof window !== 'undefined' ? window.location.pathname + window.location.search : '',
-            timestamp: new Date().toISOString(),
-            version: APP_VERSION
-          }
+        // INVARIANT (bug_1796646717473_2zg6br): Use stateless REST POST /api/bugs/report instead of Next.js Server Action to survive live rollout build-ID skew.
+        const response = await fetch('/api/bugs/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            description,
+            diagnostics: diagnosticsPayload || {
+              traceId: telemetryId || `mw_telemetry_${Math.random().toString(36).substring(2, 15)}`,
+              userId: user?.uid || 'guest_preview',
+              userEmail: user?.email || 'unauthenticated',
+              userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+              path: typeof window !== 'undefined' ? window.location.pathname + window.location.search : '',
+              timestamp: new Date().toISOString(),
+              version: APP_VERSION
+            }
+          }),
         });
 
-        if (res.success) {
+        const res = await response.json().catch(() => null);
+
+        if (response.ok && res?.success) {
           toast.success("Issue Reported", {
             description: res.reportId
               ? `Ref ${res.reportId} logged to triage queue & support desk.`
@@ -88,7 +94,9 @@ export function BugReportModal({ isOpen, onClose, user }: BugReportModalProps) {
           setDescription('');
           onClose();
         } else {
-          toast.error("Submission Failed", { description: res.message });
+          toast.error("Submission Failed", {
+            description: res?.message || `Support endpoint returned HTTP ${response.status}.`,
+          });
         }
       } catch (err) {
         toast.error("Network Error", { description: "Could not establish connection with support services." });

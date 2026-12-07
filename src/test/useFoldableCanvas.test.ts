@@ -90,4 +90,15 @@ describe('Smart Viewport & Foldable Device Detection Suite (useFoldableCanvas)',
     expect(result.current.isFoldableOrTabletCanvas).toBe(true);
     expect(result.current.isLargeScreen).toBe(true);
   });
+
+  it('regression MW-475: height guard prevents rotated landscape phone (844x390) from matching foldable/large screen', () => {
+    Object.defineProperty(window, 'innerWidth', { writable: true, configurable: true, value: 844 });
+    Object.defineProperty(window, 'innerHeight', { writable: true, configurable: true, value: 390 });
+
+    const { result } = renderHook(() => useFoldableCanvas());
+
+    expect(result.current.aspectRatio).toBeGreaterThanOrEqual(0.85);
+    expect(result.current.isFoldableOrTabletCanvas).toBe(false);
+    expect(result.current.isLargeScreen).toBe(false);
+  });
 });

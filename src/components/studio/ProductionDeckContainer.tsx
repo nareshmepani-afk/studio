@@ -37,10 +37,24 @@ export function ProductionDeckContainer({ promptId, isModal = false }: Productio
   // we must return null to ensure the "layering" doesn't block the dashboard.
   const isProductionRoute = pathname?.includes('/production/');
 
-  const { isPureTouchDevice, preferredSurface } = useAdaptiveSurface();
+  const { isPureTouchDevice, preferredSurface, switchToSurface } = useAdaptiveSurface();
   const { width: windowWidth, isFoldableOrTabletCanvas } = useFoldableCanvas();
   const isRemoteLens = searchParams.get('room') === 'solo' || searchParams.get('mode') === 'remote-lens';
-  const showMobileGuard = isPureTouchDevice && windowWidth > 0 && windowWidth < 768 && !isFoldableOrTabletCanvas && !isRemoteLens && preferredSurface !== 'soundstage';
+  const isFoldedCoverTouch = isPureTouchDevice && windowWidth > 0 && windowWidth < 768 && !isFoldableOrTabletCanvas && !isRemoteLens;
+  const showMobileGuard = isFoldedCoverTouch && preferredSurface !== 'soundstage';
+
+  // INVARIANT (MW-475): When a pure-touch foldable closes back to cover width while sticky mw_preferred_surface === 'soundstage',
+  // surface a non-destructive 1-tap Fireside switch banner instead of trapping or auto-navigating mid-take.
+  const [foldSwitchBannerDismissed, setFoldSwitchBannerDismissed] = useState(false);
+  const wasLargeFoldableRef = useRef(false);
+  useEffect(() => {
+    const isNowLarge = isFoldableOrTabletCanvas || windowWidth >= 768;
+    if (wasLargeFoldableRef.current && isFoldedCoverTouch) {
+      setFoldSwitchBannerDismissed(false);
+    }
+    wasLargeFoldableRef.current = isNowLarge;
+  }, [isFoldableOrTabletCanvas, windowWidth, isFoldedCoverTouch]);
+  const showFoldedFiresideBanner = isFoldedCoverTouch && preferredSurface === 'soundstage' && !foldSwitchBannerDismissed;
   
   const [selectedProductionData, setSelectedProductionData] = useState<any>(null);
   const [resolvedAsyncTemplate, setResolvedAsyncTemplate] = useState<any>(null);
@@ -836,6 +850,34 @@ export function ProductionDeckContainer({ promptId, isModal = false }: Productio
 
   const containerContent = (
     <div className="flex-1 min-w-0 overflow-hidden h-full flex flex-col">
+        {showFoldedFiresideBanner && (
+          <div
+            data-testid="folded-fireside-switch-banner"
+            className="w-full bg-amber-950/90 border-b border-amber-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs z-50 shrink-0"
+          >
+            <span className="text-amber-200 font-medium truncate">
+              Folded screen detected — switch to Fireside Studio?
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="folded-switch-to-fireside-btn"
+                onClick={() => switchToSurface('fireside', promptId)}
+                className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] whitespace-nowrap cursor-pointer"
+              >
+                Fireside →
+              </button>
+              <button
+                type="button"
+                aria-label="Dismiss folded Fireside switch banner"
+                onClick={() => setFoldSwitchBannerDismissed(true)}
+                className="p-1 rounded-md text-amber-300/75 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
         <ProductionDeck 
           ref={deckRef}
           memoryData={selectedProductionData} 

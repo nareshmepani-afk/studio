@@ -19,6 +19,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useJourneyLogger } from '@/hooks/telemetry/useJourneyLogger';
 import { useFiresideSync } from '@/hooks/useFiresideSync';
 import { useFoldableCanvas } from '@/hooks/useFoldableCanvas';
+import { resolveSoundstageId } from '@/hooks/useAdaptiveSurface';
 import {
   useCurriculumVault,
   ALL_CURRICULUM_SCENES,
@@ -2267,6 +2268,48 @@ export default function FiresideStudioClient() {
 
       {/* 3. Primary Armchair Storytelling Surface */}
       <main className="flex-1 flex flex-col items-center justify-start p-3 pb-16 sm:p-5 sm:pb-8 w-full max-w-2xl mx-auto space-y-4">
+        {/* INVARIANT (MW-475): Surface non-destructive 1-tap Soundstage banner on unfolded foldables (600px–767px) below md:flex breakpoint. */}
+        {showDesktopBanner && isFoldableOrTabletCanvas && (
+          <div
+            data-testid="unfolded-soundstage-banner"
+            className="md:hidden w-full bg-gradient-to-r from-amber-950/75 via-stone-900/95 to-amber-950/75 border border-amber-500/45 rounded-2xl p-3.5 shadow-lg flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Monitor className="w-4 h-4 text-amber-300 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-serif font-medium text-white truncate">
+                  Unfolded Screen — Soundstage Ready
+                </p>
+                <p className="text-[11px] text-stone-300 truncate">
+                  Open this scene in Theatrical Soundstage without losing your draft.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Link
+                href={`/studio/production/${encodeURIComponent(resolveSoundstageId(effectiveSceneId))}?act=${selectedActStage}`}
+                data-testid="unfolded-launch-soundstage-btn"
+                onClick={() => {
+                  try {
+                    localStorage.setItem('mw_preferred_surface', 'soundstage');
+                  } catch {}
+                }}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-semibold whitespace-nowrap transition"
+              >
+                <span>Soundstage →</span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleDismissDesktopBanner}
+                aria-label="Dismiss unfolded soundstage banner"
+                className="p-2 rounded-lg text-stone-400 hover:text-white hover:bg-white/10 text-xs cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Desktop / Unfolded Tablet Orientation & Chapter Header (>= 768px) */}
         <div className="hidden md:flex md:flex-col items-center w-full space-y-4">
           <OrientationSoundcheckDock
