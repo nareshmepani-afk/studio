@@ -13,6 +13,8 @@ import { toast } from 'sonner';
 import { isProductionProject } from '@/config/environment';
 import {
   deriveBugCardPresentation,
+  isProdOriginBug,
+  isProdSmokePending,
   type BugReportRecord,
   type BugReportStatus,
 } from '@/lib/bugReports';
@@ -24,7 +26,7 @@ import {
   type BugCardPatchPayload,
 } from './shared/AdminBugSignOffCard';
 
-type QueueFilter = 'ACTION_QUEUE' | 'ALL' | BugReportStatus;
+type QueueFilter = 'ACTION_QUEUE' | 'PROD_SMOKE' | 'ALL' | BugReportStatus;
 
 export function BugTriageConsole({
   isLiveProduction,
@@ -37,6 +39,7 @@ export function BugTriageConsole({
   const [reports, setReports] = useState<BugReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [liveCommitSha, setLiveCommitSha] = useState<string>('');
+  const [liveProdSha, setLiveProdSha] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<QueueFilter>('ACTION_QUEUE');
   const [routeFilter, setRouteFilter] = useState<string>('ALL_ROUTES');
   const [highlightTraceId, setHighlightTraceId] = useState<string>('');
@@ -80,6 +83,11 @@ export function BugTriageConsole({
       if (!bugsRes.ok || !data.success) {
         throw new Error(data.error || 'Failed to load bug reports');
       }
+      setLiveProdSha(
+        typeof data.liveProdSha === 'string' && data.liveProdSha.trim()
+          ? data.liveProdSha.trim()
+          : null
+      );
       setReports(data.reports || []);
     } catch (err: any) {
       toast.error('Failed to load sign-off queue', { description: err?.message });
@@ -109,17 +117,38 @@ export function BugTriageConsole({
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Update failed');
       }
+      // INVARIANT (Dual-Lane Bug Sign-Off): Seed prodVerifiedStatus: 'PENDING' optimistically on new [PROD] / [ENV: BOTH] VERIFIED transitions without altering legacy VERIFIED rows.
       setReports((prev) =>
-        prev.map((r) =>
-          r.reportId === reportId
-            ? ({ ...r, ...updates, updatedAt: Date.now() } as BugReportRecord)
-            : r
-        )
+        prev.map((r) => {
+          if (r.reportId !== reportId) return r;
+          const resolvedProdStatus =
+            'prodVerifiedStatus' in updates
+              ? updates.prodVerifiedStatus
+              : typeof data?.prodVerifiedStatus === 'string'
+              ? data.prodVerifiedStatus
+              : updates.status === 'VERIFIED' && !r.prodVerifiedStatus && isProdOriginBug(r)
+              ? 'PENDING'
+              : r.prodVerifiedStatus;
+          return {
+            ...r,
+            ...updates,
+            ...(resolvedProdStatus !== undefined
+              ? { prodVerifiedStatus: resolvedProdStatus }
+              : {}),
+            updatedAt: Date.now(),
+          } as BugReportRecord;
+        })
       );
 
       if (isSilent) return;
 
-      if (updates.status === 'VERIFIED') {
+      if (updates.prodVerifiedStatus === 'VERIFIED' && !updates.status) {
+        toast.success(`PROD Live Smoke Verified — ${reportId}`, {
+          description: updates.prodVerifiedSha
+            ? `Confirmed live on Production (${updates.prodVerifiedSha}).`
+            : 'Confirmed live on Production.',
+        });
+      } else if (updates.status === 'VERIFIED') {
         const planeDescription = data?.planeSync?.ok
           ? `Linked ticket ${data.planeSync.issueKey || ''} closed automatically in Plane.`
           : 'Marked PASS (VERIFIED) in Staging Firestore.';
@@ -165,6 +194,11 @@ export function BugTriageConsole({
     [reports]
   );
 
+  const prodSmokeReports = useMemo(
+    () => reports.filter((r) => isProdSmokePending(r)),
+    [reports]
+  );
+
   const secondaryReports = useMemo(() => {
     let base: BugReportRecord[];
     if (statusFilter === 'ACTION_QUEUE') {
@@ -172,6 +206,8 @@ export function BugTriageConsole({
         actionQueueReports.length > 0
           ? reports.filter((r) => r.status === 'OPEN')
           : reports;
+    } else if (statusFilter === 'PROD_SMOKE') {
+      base = prodSmokeReports;
     } else if (statusFilter === 'ALL') {
       base = reports.filter((r) => r.status !== 'FIXED_ON_DEV');
     } else if (statusFilter === 'FIXED_ON_DEV') {
@@ -184,7 +220,7 @@ export function BugTriageConsole({
       base = base.filter((r) => deriveBugCardPresentation(r).routePathname === routeFilter);
     }
     return base;
-  }, [reports, statusFilter, actionQueueReports.length, routeFilter]);
+  }, [reports, statusFilter, actionQueueReports.length, prodSmokeReports, routeFilter]);
 
   const filteredReadyReports = useMemo(() => {
     if (
@@ -307,6 +343,7 @@ export function BugTriageConsole({
                     key={`${isSignOffSection ? 'signoff' : 'card'}-${r.reportId}`}
                     report={r}
                     liveCommitSha={liveCommitSha}
+                    liveProdSha={liveProdSha}
                     isSignOffSection={isSignOffSection}
                     highlighted={isHighlighted(r)}
                     saving={savingId === r.reportId}
@@ -341,6 +378,21 @@ export function BugTriageConsole({
               Action Queue ({actionQueueReports.length})
             </button>
 
+            <button
+              type="button"
+              onClick={() => setStatusFilter('PROD_SMOKE')}
+              data-testid="filter-prod-smoke"
+              className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${
+                statusFilter === 'PROD_SMOKE'
+                  ? 'bg-violet-500/25 text-violet-200 border-violet-400/60 shadow-sm'
+                  : prodSmokeReports.length > 0
+                  ? 'bg-violet-950/35 text-violet-300 border-violet-500/40 hover:border-violet-400/60'
+                  : 'bg-slate-950/60 text-slate-400 border-slate-800 hover:text-slate-200'
+              }`}
+            >
+              PROD Smoke ({prodSmokeReports.length})
+            </button>
+
             {(['FIXED_ON_DEV', 'OPEN', 'TRIAGED', 'VERIFIED', 'ALL'] as const).map((st) => {
               const count =
                 st === 'ALL' ? reports.length : reports.filter((r) => r.status === st).length;
@@ -372,6 +424,15 @@ export function BugTriageConsole({
                 className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300"
               >
                 Active Edge: {liveCommitSha}
+              </span>
+            )}
+
+            {liveProdSha && (
+              <span
+                data-testid="LIVE_PROD_SHA_BADGE"
+                className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-200"
+              >
+                Live Prod: {liveProdSha}
               </span>
             )}
 

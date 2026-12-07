@@ -1,4 +1,4 @@
-import { resolvePublicAppUrl } from '@/config/environment';
+import { PRODUCTION_APP_URL, STAGING_APP_URL, resolvePublicAppUrl } from '@/config/environment';
 import type {
   AdminCheckResultsMap,
   AdminEvidenceAttachment,
@@ -39,9 +39,86 @@ export interface BugReportRecord {
   cardId?: number | null;
   source?: 'IN_APP_MODAL' | 'CHAT_TRIAGE' | string;
   planeClosedAt?: number | null;
+  // INVARIANT (Dual-Lane Bug Sign-Off): Track origin environment and Production live smoke verification independently from DEV PASS.
+  originEnv?: 'PROD' | 'STAGING';
+  prodVerifiedStatus?: 'PENDING' | 'VERIFIED' | 'FAILED' | null;
+  prodVerifiedSha?: string | null;
+  prodVerifiedAtIso?: string | null;
+}
+
+// INVARIANT (Dual-Lane Bug Sign-Off): Identify [PROD] / [ENV: BOTH] bugs without hardcoding Staging origins; reserve PROD Smoke pending state strictly for newly VERIFIED cards so historical VERIFIED backlog remains untouched.
+export function isProdOriginBug(
+  report: Partial<
+    Pick<
+      BugReportRecord,
+      'originEnv' | 'title' | 'description' | 'environmentHost'
+    >
+  >
+): boolean {
+  if (report.originEnv === 'PROD') return true;
+  const title = (report.title || '').trim();
+  const desc = (report.description || '').trim();
+  const host = (report.environmentHost || '').trim().replace(/\/+$/, '');
+  const prodHost = PRODUCTION_APP_URL.replace(/\/+$/, '');
+  const stagingHost = STAGING_APP_URL.replace(/\/+$/, '');
+  if (/^\[PROD\]/i.test(title) || /^\[PROD\]/i.test(desc)) return true;
+  if (/\[ENV:\s*(?:PROD|BOTH)\]/i.test(title) || /\[ENV:\s*(?:PROD|BOTH)\]/i.test(desc)) {
+    return true;
+  }
+  if (host && host === prodHost) return true;
+  if (desc.includes(prodHost) && !desc.includes(stagingHost)) return true;
+  return false;
+}
+
+export function isProdSmokePending(
+  report: Pick<BugReportRecord, 'status' | 'prodVerifiedStatus'>
+): boolean {
+  if (report.status !== 'VERIFIED') return false;
+  return report.prodVerifiedStatus === 'PENDING' || report.prodVerifiedStatus === 'FAILED';
+}
+
+// INVARIANT (Dual-Lane Bug Sign-Off): Probe PRODUCTION_APP_URL/api/version with a 2000ms timeout and 30s in-memory cache returning null on error so /admin?suite=bugs never stalls.
+const LIVE_PROD_SHA_CACHE_TTL_MS = 30_000;
+const LIVE_PROD_SHA_TIMEOUT_MS = 2_000;
+let liveProdShaCache: { sha: string | null; fetchedAt: number } | null = null;
+
+export function __resetLiveProdShaCacheForTests(): void {
+  liveProdShaCache = null;
+}
+
+export async function fetchLiveProdSha(): Promise<string | null> {
+  const now = Date.now();
+  if (liveProdShaCache && now - liveProdShaCache.fetchedAt < LIVE_PROD_SHA_CACHE_TTL_MS) {
+    return liveProdShaCache.sha;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LIVE_PROD_SHA_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${PRODUCTION_APP_URL.replace(/\/+$/, '')}/api/version`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      liveProdShaCache = { sha: null, fetchedAt: now };
+      return null;
+    }
+    const data = (await res.json().catch(() => null)) as { commitSha?: unknown } | null;
+    const sha =
+      typeof data?.commitSha === 'string' && data.commitSha.trim() ? data.commitSha.trim() : null;
+    liveProdShaCache = { sha, fetchedAt: now };
+    return sha;
+  } catch {
+    liveProdShaCache = { sha: null, fetchedAt: now };
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export interface DerivedBugCardPresentation {
+  originEnv: 'PROD' | 'STAGING';
+  stagingTestUrl: string;
+  prodTestUrl: string;
   title: string;
   routeSlug: string;
   routePathname: string;
@@ -152,9 +229,13 @@ export function doesCommitShaMatchLive(
 export function deriveBugCardPresentation(
   report: Partial<BugReportRecord>
 ): DerivedBugCardPresentation {
+  // INVARIANT (Dual-Lane Bug Sign-Off): Resolve canonical Staging (Lane A) and Production (Lane B) URLs via environment helpers per Rule 62.5.
   const exactRoute = sanitizeBugDeepLinkRoute(report.path);
   const host = (report.environmentHost || resolvePublicAppUrl()).replace(/\/+$/, '');
   const fullTestUrl = `${host}${exactRoute}`;
+  const originEnv = isProdOriginBug(report) ? 'PROD' : 'STAGING';
+  const stagingTestUrl = `${STAGING_APP_URL.replace(/\/+$/, '')}${exactRoute}`;
+  const prodTestUrl = `${PRODUCTION_APP_URL.replace(/\/+$/, '')}${exactRoute}`;
 
   const qIdx = exactRoute.indexOf('?');
   const routePathname = qIdx === -1 ? exactRoute : exactRoute.slice(0, qIdx) || '/';
@@ -243,11 +324,15 @@ export function deriveBugCardPresentation(
   const explicitChecks = Array.isArray(report.verificationChecks)
     ? report.verificationChecks.map((c) => String(c || '').trim()).filter(Boolean)
     : [];
+  const cleanDescriptionCheck = (report.description || '')
+    .replace(/^(?:\[ENV:\s*[^\]]+\]|\[PROD\])\s*/gi, '')
+    .replace(/^(?:\[ENV:\s*[^\]]+\]|\[PROD\])\s*/gi, '')
+    .trim();
   const verificationChecks =
     explicitChecks.length > 0
-      ? explicitChecks
+      ? explicitChecks.map((c) => c.replace(/^\[PROD\]\s*/i, '').trim()).filter(Boolean)
       : [
-          (report.description || '').replace(/^\[ENV:\s*[^\]]+\]\s*/i, '').trim() ||
+          cleanDescriptionCheck ||
             'Target defect or polish requirement is resolved on Staging.',
           ...(report.resolutionNotes ? [report.resolutionNotes] : []),
         ];
@@ -258,6 +343,9 @@ export function deriveBugCardPresentation(
     routePathname,
     exactRoute,
     fullTestUrl,
+    originEnv,
+    stagingTestUrl,
+    prodTestUrl,
     testAccountEmail,
     testAccountUserId,
     testAccountSummary,

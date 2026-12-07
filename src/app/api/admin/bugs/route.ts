@@ -3,7 +3,9 @@ import { resolvePublicAppUrl } from '@/config/environment';
 import { adminDb } from '@/lib/firebaseAdmin';
 import { requireAdminSession } from '@/lib/session';
 import {
+  fetchLiveProdSha,
   generateBugReportId,
+  isProdOriginBug,
   isValidBugReportStatus,
   sanitizeBugDeepLinkRoute,
   validateBugReportTestAccount,
@@ -75,8 +77,11 @@ export async function GET(req: NextRequest) {
       reports = reports.filter((r) => r.userId === filterUserId);
     }
 
+    // INVARIANT (Dual-Lane Bug Sign-Off): Probe liveProdSha with 2000ms timeout & 30s cache (never throws/blocks GET).
+    const liveProdSha = await fetchLiveProdSha();
+
     return NextResponse.json(
-      { success: true, reports },
+      { success: true, reports, liveProdSha },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (err: any) {
@@ -267,6 +272,29 @@ export async function PATCH(req: Request) {
       updates.fixedInCommitSha = shaVal || null;
     }
 
+    // INVARIANT (Dual-Lane Bug Sign-Off): Allowlist PROD live smoke verification fields cleanly without mutating historical records.
+    if ('prodVerifiedStatus' in body && body.prodVerifiedStatus !== undefined) {
+      if (
+        body.prodVerifiedStatus === null ||
+        body.prodVerifiedStatus === 'PENDING' ||
+        body.prodVerifiedStatus === 'VERIFIED' ||
+        body.prodVerifiedStatus === 'FAILED'
+      ) {
+        updates.prodVerifiedStatus = body.prodVerifiedStatus;
+      }
+    }
+    if ('prodVerifiedSha' in body && body.prodVerifiedSha !== undefined) {
+      const prodShaVal =
+        body.prodVerifiedSha === null ? null : String(body.prodVerifiedSha).trim().slice(0, 64);
+      updates.prodVerifiedSha = prodShaVal || null;
+    }
+    if ('prodVerifiedAtIso' in body && body.prodVerifiedAtIso !== undefined) {
+      updates.prodVerifiedAtIso =
+        body.prodVerifiedAtIso === null
+          ? null
+          : String(body.prodVerifiedAtIso).trim().slice(0, 64) || null;
+    }
+
     if ('cardId' in body && body.cardId !== undefined) {
       if (body.cardId === null || body.cardId === '') {
         updates.cardId = null;
@@ -281,6 +309,17 @@ export async function PATCH(req: Request) {
 
     const docRef = adminDb.collection(COLLECTION).doc(reportId);
     let planeSync: PlaneSyncResult = { attempted: false, ok: false, action: 'SKIPPED' };
+
+    // INVARIANT (Dual-Lane Bug Sign-Off): Seed prodVerifiedStatus = 'PENDING' only on new [PROD] / [ENV: BOTH] VERIFIED transitions, leaving historical VERIFIED cards untouched.
+    if (updates.status === 'VERIFIED' && !('prodVerifiedStatus' in updates)) {
+      if (typeof (docRef as any).get === 'function') {
+        const preSnap = await docRef.get().catch(() => null);
+        const preData = preSnap?.exists ? (preSnap.data() as Partial<BugReportRecord>) : null;
+        if (preData && !preData.prodVerifiedStatus && isProdOriginBug(preData)) {
+          updates.prodVerifiedStatus = 'PENDING';
+        }
+      }
+    }
 
     if (updates.status === 'VERIFIED') {
       const planeCfg = loadPlaneEnv({ allowDotEnvLocal: false });

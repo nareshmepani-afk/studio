@@ -2,14 +2,19 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, fireEvent, waitFor, screen } from '@testing-library/react';
 import {
+  __resetLiveProdShaCacheForTests,
   deriveBugCardPresentation,
   doesCommitShaMatchLive,
+  fetchLiveProdSha,
   formatPlaneBrowseUrl,
+  isProdOriginBug,
+  isProdSmokePending,
   requiresExplicitResourceOwnerAccount,
   sanitizeBugDeepLinkRoute,
   validateBugReportTestAccount,
   type BugReportRecord,
 } from '@/lib/bugReports';
+import { PRODUCTION_APP_URL, STAGING_APP_URL } from '@/config/environment';
 import { BugTriageConsole } from '@/components/admin/BugTriageConsole';
 import { injectFounderSignOffBanner } from '@/app/admin/qa/route';
 
@@ -388,5 +393,251 @@ describe('Option B Fast Sign-Off Queue & /admin/qa-Grade Sign-Off Cards (MW-432)
       );
     });
     decRender.unmount();
+  });
+
+  it('Dual-Lane Option 1: probes liveProdSha with 30s cache + null fallback and separates DEV Sign-Off vs PROD Live Smoke without touching historical VERIFIED cards', async () => {
+    __resetLiveProdShaCacheForTests();
+
+    // 1. Origin & smoke helper invariants
+    expect(
+      isProdOriginBug({
+        title: '[PROD] Checkout fold alignment',
+        description: 'Spacing issue on live',
+        environmentHost: PRODUCTION_APP_URL,
+      })
+    ).toBe(true);
+    expect(
+      isProdOriginBug({
+        description: '[ENV: BOTH] Cross-surface smoke fix',
+        environmentHost: STAGING_APP_URL,
+      })
+    ).toBe(true);
+    expect(
+      isProdOriginBug({
+        title: 'Staging-only label typo',
+        description: 'Minor UI polish',
+        environmentHost: STAGING_APP_URL,
+      })
+    ).toBe(false);
+
+    // Historical VERIFIED card without prodVerifiedStatus MUST stay settled
+    expect(isProdSmokePending({ status: 'VERIFIED', prodVerifiedStatus: null })).toBe(false);
+    expect(isProdSmokePending({ status: 'VERIFIED', prodVerifiedStatus: undefined })).toBe(false);
+    expect(isProdSmokePending({ status: 'VERIFIED', prodVerifiedStatus: 'PENDING' })).toBe(true);
+    expect(isProdSmokePending({ status: 'VERIFIED', prodVerifiedStatus: 'FAILED' })).toBe(true);
+    expect(isProdSmokePending({ status: 'OPEN', prodVerifiedStatus: 'FAILED' })).toBe(false);
+
+    const derivedProd = deriveBugCardPresentation({
+      reportId: 'bug_prod_mw475',
+      path: '/studio',
+      title: '[PROD] Soundstage mobile fold',
+      description: '[PROD] Strip overlap on Fold viewport',
+      verificationChecks: ['[PROD] Fold viewport shows both tabs cleanly.'],
+      environmentHost: PRODUCTION_APP_URL,
+    });
+    expect(derivedProd.originEnv).toBe('PROD');
+    expect(derivedProd.stagingTestUrl).toBe(`${STAGING_APP_URL}/studio`);
+    expect(derivedProd.prodTestUrl).toBe(`${PRODUCTION_APP_URL}/studio`);
+    expect(derivedProd.verificationChecks[0]).toBe('Fold viewport shows both tabs cleanly.');
+
+    // 2. fetchLiveProdSha caches valid response for 30s & falls back safely to null on error
+    const probeMock = vi.fn(async () => new Response(JSON.stringify({ commitSha: '4e2e30e' }), { status: 200 }));
+    global.fetch = probeMock as any;
+    expect(await fetchLiveProdSha()).toBe('4e2e30e');
+    expect(await fetchLiveProdSha()).toBe('4e2e30e');
+    expect(probeMock).toHaveBeenCalledTimes(1);
+
+    __resetLiveProdShaCacheForTests();
+    global.fetch = vi.fn(async () => new Response('upstream timeout', { status: 504 })) as any;
+    expect(await fetchLiveProdSha()).toBeNull();
+    __resetLiveProdShaCacheForTests();
+  });
+
+  it('Dual-Lane Option 1 UI: seeds PROD Smoke on [PROD] DEV PASS, allows Verify Live on PROD when Prod SHA advances, and supports Reopen Regression', async () => {
+    const legacyVerified: BugReportRecord = {
+      reportId: 'bug_legacy_verified_001',
+      traceId: 'trace_legacy_1',
+      userId: 'user-1',
+      userEmail: 'nareshmepani@googlemail.com',
+      path: '/pricing',
+      appVersion: 'v1.0.0',
+      userAgent: 'Chrome',
+      title: '[PROD] Historical verified card',
+      description: 'Old verified card before Dual-Lane rollout.',
+      status: 'VERIFIED',
+      createdAt: 1794000000000,
+      createdAtIso: '2026-11-01T10:00:00.000Z',
+      updatedAt: 1794000000000,
+      environmentHost: PRODUCTION_APP_URL,
+      planeIssueId: 'MW-300',
+      resolutionNotes: 'Legacy verified.',
+    };
+
+    const prodFixedCard: BugReportRecord = {
+      reportId: 'bug_mw_475_prod',
+      traceId: 'trace_mw_475',
+      userId: 'TQdB395kXxaAGPhFxk1LVWuT8cg2',
+      userEmail: 'nareshmepani@hotmail.com',
+      path: '/studio',
+      appVersion: 'v1.1.0-beta',
+      userAgent: 'Fold Chrome',
+      title: '[PROD] Galaxy Z Fold dual pane clipping',
+      description: '[PROD] Left panel clips on unfolded view.',
+      status: 'FIXED_ON_DEV',
+      createdAt: 1796646679629,
+      createdAtIso: '2026-12-07T12:00:00.000Z',
+      updatedAt: 1796646679629,
+      environmentHost: PRODUCTION_APP_URL,
+      planeIssueId: 'MW-475',
+      fixedInCommitSha: '4e2e30e',
+      resolutionNotes: 'Fixed grid break at 700px.',
+    };
+
+    const stagingOnlyCard: BugReportRecord = {
+      reportId: 'bug_staging_only_999',
+      traceId: 'trace_staging_999',
+      userId: 'TQdB395kXxaAGPhFxk1LVWuT8cg2',
+      userEmail: 'nareshmepani@hotmail.com',
+      path: '/admin/qa',
+      appVersion: 'v1.1.0-beta',
+      userAgent: 'Chrome',
+      title: 'Staging tooltip polish',
+      description: 'Staging-only check.',
+      status: 'FIXED_ON_DEV',
+      createdAt: 1796646679999,
+      createdAtIso: '2026-12-07T12:05:00.000Z',
+      updatedAt: 1796646679999,
+      environmentHost: STAGING_APP_URL,
+      planeIssueId: 'MW-479',
+      fixedInCommitSha: '4e2e30e',
+      resolutionNotes: 'Staging tooltip polished.',
+    };
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/version')) {
+        return new Response(JSON.stringify({ commitSha: '4e2e30e' }), { status: 200 });
+      }
+      if (url.includes('/api/admin/bugs') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            liveProdSha: 'f999000',
+            reports: [legacyVerified, prodFixedCard, stagingOnlyCard],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/admin/bugs') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body || '{}'));
+        return new Response(JSON.stringify({ success: true, ...body }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    });
+    global.fetch = fetchMock as any;
+
+    const ui = render(React.createElement(BugTriageConsole));
+
+    await waitFor(() => {
+      expect(ui.getByTestId('signoff-card-bug_mw_475_prod')).toBeDefined();
+    });
+
+    // Historical VERIFIED card is settled -> PROD Smoke counter starts at 0
+    expect(ui.getByTestId('filter-prod-smoke').textContent).toContain('PROD Smoke (0)');
+    expect(ui.getByTestId('LIVE_PROD_SHA_BADGE').textContent).toContain('Live Prod: f999000');
+
+    // Staging-only card does NOT show Lane B; PROD card shows Lane B disabled until DEV PASS
+    expect(ui.queryByTestId('lane-b-prod-smoke-bug_staging_only_999')).toBeNull();
+    const verifyProdDisabled = ui.getByTestId('lane-b-verify-prod-bug_mw_475_prod') as HTMLButtonElement;
+    expect(verifyProdDisabled.disabled).toBe(true);
+
+    // Click DEV PASS on [PROD] card -> transitions to VERIFIED & seeds PROD Smoke (1)
+    fireEvent.click(ui.getByTestId('signoff-verified-bug_mw_475_prod'));
+    await waitFor(() => {
+      expect(ui.getByTestId('filter-prod-smoke').textContent).toContain('PROD Smoke (1)');
+    });
+
+    // Switch to PROD Smoke filter pill -> renders ONLY bug_mw_475_prod (never legacyVerified)
+    fireEvent.click(ui.getByTestId('filter-prod-smoke'));
+    await waitFor(() => {
+      expect(ui.getByTestId('bug-report-card-bug_mw_475_prod')).toBeDefined();
+    });
+    expect(ui.queryByTestId('bug-report-card-bug_legacy_verified_001')).toBeNull();
+
+    // Non-matching Prod SHA displays "Prod at f999000" while keeping Verify Live on PROD clickable
+    expect(ui.getByTestId('prod-sha-badge-bug_mw_475_prod').textContent).toContain('Prod at f999000');
+    const launchProd = ui.getByTestId('lane-b-launch-prod-bug_mw_475_prod') as HTMLAnchorElement;
+    expect(launchProd.getAttribute('href')).toBe(`${PRODUCTION_APP_URL}/studio`);
+
+    const verifyProdActive = ui.getByTestId('lane-b-verify-prod-bug_mw_475_prod') as HTMLButtonElement;
+    expect(verifyProdActive.disabled).toBe(false);
+    fireEvent.click(verifyProdActive);
+
+    await waitFor(() => {
+      expect(ui.getByTestId('filter-prod-smoke').textContent).toContain('PROD Smoke (0)');
+    });
+
+    const prodPatch = fetchMock.mock.calls.find(([u, i]) => {
+      if (!String(u).includes('/api/admin/bugs') || i?.method !== 'PATCH') return false;
+      const body = JSON.parse(String(i.body || '{}'));
+      return body.reportId === 'bug_mw_475_prod' && body.prodVerifiedStatus === 'VERIFIED';
+    });
+    expect(prodPatch).toBeDefined();
+
+    // Also confirm Reopen Regression action dispatches OPEN + FAILED
+    ui.unmount();
+    const pendingForReopen: BugReportRecord = {
+      ...prodFixedCard,
+      reportId: 'bug_mw_478_prod',
+      status: 'VERIFIED',
+      prodVerifiedStatus: 'PENDING',
+    };
+    global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/version')) {
+        return new Response(JSON.stringify({ commitSha: '4e2e30e' }), { status: 200 });
+      }
+      if (url.includes('/api/admin/bugs') && (!init?.method || init.method === 'GET')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            liveProdSha: '4e2e30e',
+            reports: [pendingForReopen],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes('/api/admin/bugs') && init?.method === 'PATCH') {
+        const body = JSON.parse(String(init.body || '{}'));
+        return new Response(JSON.stringify({ success: true, ...body }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as any;
+
+    const ui2 = render(React.createElement(BugTriageConsole));
+    await waitFor(() => {
+      expect(ui2.getByTestId('filter-prod-smoke').textContent).toContain('PROD Smoke (1)');
+    });
+    fireEvent.click(ui2.getByTestId('filter-prod-smoke'));
+    await waitFor(() => {
+      expect(ui2.getByTestId('prod-sha-badge-bug_mw_478_prod').textContent).toContain(
+        'Exact SHA Live (4e2e30e)'
+      );
+    });
+    fireEvent.click(ui2.getByTestId('lane-b-reopen-prod-bug_mw_478_prod'));
+    await waitFor(() => {
+      expect(ui2.getByTestId('filter-prod-smoke').textContent).toContain('PROD Smoke (0)');
+    });
+    const reopenCall = (global.fetch as any).mock.calls.find(([u, i]: any[]) => {
+      if (!String(u).includes('/api/admin/bugs') || i?.method !== 'PATCH') return false;
+      const body = JSON.parse(String(i.body || '{}'));
+      return (
+        body.reportId === 'bug_mw_478_prod' &&
+        body.status === 'OPEN' &&
+        body.prodVerifiedStatus === 'FAILED'
+      );
+    });
+    expect(reopenCall).toBeDefined();
+    ui2.unmount();
   });
 });

@@ -47,11 +47,15 @@ export interface BugCardPatchPayload {
   founderFeedback?: string | null;
   consoleLog?: string | null;
   telemetryTrace?: string | null;
+  prodVerifiedStatus?: 'PENDING' | 'VERIFIED' | 'FAILED' | null;
+  prodVerifiedSha?: string | null;
+  prodVerifiedAtIso?: string | null;
 }
 
 export interface AdminBugSignOffCardProps {
   report: BugReportRecord;
   liveCommitSha?: string;
+  liveProdSha?: string | null;
   isSignOffSection?: boolean;
   isInboxEmbed?: boolean;
   highlighted?: boolean;
@@ -69,6 +73,7 @@ const AUTOSAVE_DELAY_MS = 800;
 export function AdminBugSignOffCard({
   report: r,
   liveCommitSha = '',
+  liveProdSha = null,
   isSignOffSection = false,
   isInboxEmbed = false,
   highlighted = false,
@@ -79,6 +84,11 @@ export function AdminBugSignOffCard({
   const meta = deriveBugCardPresentation(r);
   const planeKey = normalisePlaneIssueKey(r.planeIssueId);
   const shaLive = doesCommitShaMatchLive(r.fixedInCommitSha, liveCommitSha);
+  const prodShaExactMatch = Boolean(
+    liveProdSha && doesCommitShaMatchLive(r.fixedInCommitSha, liveProdSha)
+  );
+  const showProdSmokeLane =
+    !isInboxEmbed && (meta.originEnv === 'PROD' || Boolean(r.prodVerifiedStatus));
 
   const initialCheckedIndices =
     Array.isArray(r.checkedIndices) && r.checkedIndices.length > 0
@@ -371,6 +381,17 @@ export function AdminBugSignOffCard({
               <ExternalLink className="h-2.5 w-2.5" />
             </a>
           )}
+
+          <span
+            data-testid={`origin-env-badge-${r.reportId}`}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-mono font-bold border ${
+              meta.originEnv === 'PROD'
+                ? 'bg-violet-500/15 border-violet-400/40 text-violet-200'
+                : 'bg-sky-500/10 border-sky-500/30 text-sky-300'
+            }`}
+          >
+            Origin: {meta.originEnv}
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -472,6 +493,35 @@ export function AdminBugSignOffCard({
           )}
         </div>
       </div>
+
+      {/* LANE A: STAGING DEV VERIFICATION & EVIDENCE ENGINE */}
+      {!isInboxEmbed && (
+        <div
+          data-testid={`lane-a-dev-signoff-${r.reportId}`}
+          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-sky-950/30 border border-sky-500/25"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-sky-300">
+              Lane A • DEV Sign-Off (Staging)
+            </span>
+            <span className="text-[11px] text-slate-400">
+              {r.status === 'VERIFIED'
+                ? 'DEV PASS certified — unlocked for Production'
+                : 'Verify checks on Staging first before cutover'}
+            </span>
+          </div>
+          <a
+            href={meta.stagingTestUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid={`lane-a-launch-dev-${r.reportId}`}
+            className="inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-sky-300 hover:text-sky-200 underline underline-offset-2"
+          >
+            <span>Test on DEV</span>
+            <ExternalLink className="h-3 w-3" />
+          </a>
+        </div>
+      )}
 
       {/* SUPREME PER-CHECK VERIFICATION & EVIDENCE ENGINE */}
       <AdminVerificationCheckList
@@ -699,6 +749,135 @@ export function AdminBugSignOffCard({
           )}
         </div>
       </div>
+
+      {/* LANE B: PRODUCTION LIVE SMOKE VERIFICATION (only for [PROD] / [ENV: BOTH] or already-tracked cards) */}
+      {showProdSmokeLane && (
+        <div
+          data-testid={`lane-b-prod-smoke-${r.reportId}`}
+          className={`rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 ${
+            r.prodVerifiedStatus === 'VERIFIED'
+              ? 'bg-emerald-950/25 border-emerald-500/40'
+              : r.prodVerifiedStatus === 'FAILED'
+              ? 'bg-rose-950/30 border-rose-500/45'
+              : r.status === 'VERIFIED'
+              ? 'bg-violet-950/25 border-violet-400/45'
+              : 'bg-slate-950/60 border-slate-800/80'
+          }`}
+        >
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-violet-200">
+                Lane B • PROD Live Smoke
+              </span>
+              <span
+                data-testid={`prod-smoke-status-badge-${r.reportId}`}
+                className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                  r.prodVerifiedStatus === 'VERIFIED'
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                    : r.prodVerifiedStatus === 'FAILED'
+                    ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                    : r.status === 'VERIFIED'
+                    ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                    : 'bg-slate-800 border-slate-700 text-slate-400'
+                }`}
+              >
+                {r.prodVerifiedStatus === 'VERIFIED'
+                  ? 'PROD VERIFIED'
+                  : r.prodVerifiedStatus === 'FAILED'
+                  ? 'REGRESSION REOPENED'
+                  : r.status === 'VERIFIED'
+                  ? 'PROD SMOKE PENDING'
+                  : 'AWAITING DEV PASS'}
+              </span>
+
+              {/* INVARIANT (Dual-Lane Bug Sign-Off): Informative Prod SHA badge never hard-locks Verify Live on PROD once status === 'VERIFIED'. */}
+              <span
+                data-testid={`prod-sha-badge-${r.reportId}`}
+                className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                  prodShaExactMatch
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : liveProdSha
+                    ? 'bg-sky-500/15 border-sky-500/35 text-sky-200'
+                    : 'bg-slate-900 border-slate-700 text-slate-400'
+                }`}
+              >
+                {prodShaExactMatch
+                  ? `Exact SHA Live (${r.fixedInCommitSha})`
+                  : liveProdSha
+                  ? `Prod at ${liveProdSha}`
+                  : 'Prod SHA unavailable'}
+              </span>
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              {r.status !== 'VERIFIED'
+                ? 'Certify Lane A (DEV PASS) and promote to master before verifying live on Production.'
+                : r.prodVerifiedStatus === 'VERIFIED'
+                ? `Live smoke certified on Production${
+                    r.prodVerifiedSha ? ` (${r.prodVerifiedSha})` : ''
+                  }.`
+                : 'Confirm this fix behaves cleanly on live Production after master rollout.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={meta.prodTestUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid={`lane-b-launch-prod-${r.reportId}`}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-mono font-bold border border-violet-400/50 bg-violet-500/15 hover:bg-violet-500/25 text-violet-100 inline-flex items-center gap-1.5 transition"
+            >
+              <span>Launch PROD</span>
+              <ExternalLink className="h-3 w-3" />
+            </a>
+
+            <button
+              type="button"
+              disabled={saving || r.status !== 'VERIFIED'}
+              data-testid={`lane-b-verify-prod-${r.reportId}`}
+              onClick={() => {
+                cancelPendingAutosave();
+                void onUpdate(r.reportId, {
+                  prodVerifiedStatus: 'VERIFIED',
+                  prodVerifiedSha: liveProdSha || r.fixedInCommitSha || null,
+                  prodVerifiedAtIso: new Date().toISOString(),
+                });
+              }}
+              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-mono font-bold border transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
+                r.prodVerifiedStatus === 'VERIFIED'
+                  ? 'bg-emerald-600 text-white border-emerald-400'
+                  : 'bg-slate-900 hover:bg-emerald-950/50 text-emerald-300 border-emerald-500/40'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Verify Live on PROD</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={saving || r.status !== 'VERIFIED'}
+              data-testid={`lane-b-reopen-prod-${r.reportId}`}
+              onClick={() => {
+                cancelPendingAutosave();
+                setIsFeedbackOpen(true);
+                const extras = buildFeedbackExtras();
+                void onUpdate(r.reportId, {
+                  status: 'OPEN',
+                  prodVerifiedStatus: 'FAILED',
+                  prodVerifiedSha: liveProdSha || null,
+                  prodVerifiedAtIso: new Date().toISOString(),
+                  ...extras,
+                });
+              }}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-mono font-bold border border-rose-500/40 bg-slate-900 hover:bg-rose-950/50 text-rose-300 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <XCircle className="h-3.5 w-3.5" />
+              <span>Reopen Regression</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* INLINE CARD-LEVEL FEEDBACK + ATTACHMENTS + CONSOLE/TELEMETRY DRAWER */}
       {effectiveFeedbackOpen && (
