@@ -174,8 +174,10 @@ export function VoucherMintingConsole() {
     if (!item.recipientEmail || sendingCode) return;
     setSendingCode(item.code);
     try {
+      // INVARIANT (Wave 1 Voucher Dispatch): Include same-origin credentials and surface explicit toast errors on auth/origin/state rejections instead of failing silently.
       const res = await fetch('/api/admin/vouchers/send-email', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           code: item.code,
@@ -185,16 +187,24 @@ export function VoucherMintingConsole() {
           giftMessage: item.giftMessage,
         }),
       });
-      const json = await res.json();
-      if (res.ok && json.ok) {
-        setMintedList((prev) =>
-          prev.map((v) =>
-            v.code === item.code
-              ? { ...v, emailSentAt: json.emailSentAt, resendMessageId: json.resendMessageId || undefined }
-              : v
-          )
-        );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.ok) {
+        const errorMessage = json?.error || `Failed to dispatch gift email (HTTP ${res.status})`;
+        toast.error('Could not send gift email', { description: errorMessage });
+        return;
       }
+      setMintedList((prev) =>
+        prev.map((v) =>
+          v.code === item.code
+            ? { ...v, emailSentAt: json.emailSentAt, resendMessageId: json.resendMessageId || undefined }
+            : v
+        )
+      );
+      toast.success(`Gift email sent to ${item.recipientEmail}`);
+    } catch (err: any) {
+      toast.error('Could not send gift email', {
+        description: err?.message || 'Network failure while dispatching gift invitation.',
+      });
     } finally {
       setSendingCode(null);
     }

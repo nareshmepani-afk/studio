@@ -51,6 +51,8 @@ export const STUDIO_EMAILS = {
   STUDIO: 'studio@memoryweaver.studio',
   SUPPORT: 'support@memoryweaver.studio',
   DIRECTOR: 'director@memoryweaver.studio',
+  // INVARIANT (Wave 1 Concierge Alignment): Keep concierge@memoryweaver.studio registered in SSOT alongside voucher sender/replyTo; verify Cloudflare Email Routing rule externally.
+  CONCIERGE: 'concierge@memoryweaver.studio',
   NOREPLY: 'noreply@memoryweaver.studio',
   DMARC: 'dmarc@memoryweaver.studio',
 } as const;
@@ -62,6 +64,7 @@ export const STUDIO_EMAIL_SENDERS = {
   STUDIO: 'Memory Weaver Studio <studio@memoryweaver.studio>',
   SUPPORT: 'Memory Weaver Support <support@memoryweaver.studio>',
   DIRECTOR: 'Memory Weaver Director Concierge <director@memoryweaver.studio>',
+  CONCIERGE: 'Memory Weaver <concierge@memoryweaver.studio>',
   NOREPLY: 'Memory Weaver Studio <studio@memoryweaver.studio>',
   CONTACT: 'Memory Weaver Support <support@memoryweaver.studio>',
 } as const;
@@ -131,6 +134,27 @@ export const STUDIO_EMAIL_DIRECTORY: StudioEmailDefinition[] = [
       provider: 'Resend SMTP (Gmail Send-As)',
       credentials: 'smtp.resend.com (Port 465/587) via Resend API Key',
       description: 'Sent directly from Gmail using custom Send-As persona authenticated against memoryweaver.studio DKIM.',
+    },
+  },
+  {
+    key: 'concierge',
+    address: STUDIO_EMAILS.CONCIERGE,
+    displayName: 'Memory Weaver Concierge',
+    formattedSender: STUDIO_EMAIL_SENDERS.CONCIERGE,
+    role: 'Heirloom Voucher & Gifting Concierge',
+    description: 'Outbound sender and Reply-To address for Heirloom Gift Pass emails; requires active Cloudflare Email Routing rule to forward replies cleanly.',
+    category: 'concierge',
+    isPublicFacing: false,
+    inboundRouting: {
+      provider: 'Cloudflare Email Routing',
+      destination: 'Primary Personal Gmail (Voucher Reply Forwarding)',
+      description: 'Routes gift recipient replies from concierge@memoryweaver.studio when configured in Cloudflare Email Routing.',
+      isForwardingActive: true,
+    },
+    outboundRouting: {
+      provider: 'Resend API (Transactional)',
+      credentials: 'RESEND_API_KEY environment token',
+      description: 'Dispatches Heirloom Gift Voucher unboxing invitations with SPF/DKIM alignment via /api/admin/vouchers/send-email.',
     },
   },
   {

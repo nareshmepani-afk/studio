@@ -52,6 +52,7 @@ describe('Centralized Email Configuration & Domain Routing Directory', () => {
       expect(STUDIO_EMAILS.STUDIO).toBe('studio@memoryweaver.studio');
       expect(STUDIO_EMAILS.SUPPORT).toBe('support@memoryweaver.studio');
       expect(STUDIO_EMAILS.DIRECTOR).toBe('director@memoryweaver.studio');
+      expect(STUDIO_EMAILS.CONCIERGE).toBe('concierge@memoryweaver.studio');
       expect(STUDIO_EMAILS.NOREPLY).toBe('noreply@memoryweaver.studio');
       expect(STUDIO_EMAILS.DMARC).toBe('dmarc@memoryweaver.studio');
 
@@ -64,12 +65,13 @@ describe('Centralized Email Configuration & Domain Routing Directory', () => {
       expect(STUDIO_EMAIL_SENDERS.STUDIO).toBe('Memory Weaver Studio <studio@memoryweaver.studio>');
       expect(STUDIO_EMAIL_SENDERS.SUPPORT).toBe('Memory Weaver Support <support@memoryweaver.studio>');
       expect(STUDIO_EMAIL_SENDERS.DIRECTOR).toBe('Memory Weaver Director Concierge <director@memoryweaver.studio>');
+      expect(STUDIO_EMAIL_SENDERS.CONCIERGE).toBe('Memory Weaver <concierge@memoryweaver.studio>');
       expect(STUDIO_EMAIL_SENDERS.NOREPLY).toBe('Memory Weaver Studio <studio@memoryweaver.studio>');
       expect(STUDIO_EMAIL_SENDERS.CONTACT).toBe('Memory Weaver Support <support@memoryweaver.studio>');
     });
 
     it('should define complete metadata for all directory entries', () => {
-      expect(STUDIO_EMAIL_DIRECTORY).toHaveLength(5);
+      expect(STUDIO_EMAIL_DIRECTORY).toHaveLength(6);
 
       STUDIO_EMAIL_DIRECTORY.forEach((item) => {
         expect(item.key).toBeTruthy();
